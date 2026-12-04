@@ -81,5 +81,17 @@ void main() {
         isNull,
       );
     });
+
+    test('every step has a plain "Next: ..." action', () {
+      // The card names the next step instead of drawing a progress bar.
+      for (final step in SetupStep.values) {
+        final action = setupStepAction(step);
+        expect(action, isNotEmpty);
+        expect(action[0], action[0].toLowerCase(),
+            reason: 'continues "Next: ", so it starts lower case');
+        expect(action.contains('—'), isFalse, reason: 'no em dashes');
+      }
+      expect(setupStepAction(SetupStep.verifyIdentity), 'verify your identity');
+    });
   });
 }

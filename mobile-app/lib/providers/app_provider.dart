@@ -196,6 +196,19 @@ class AppProvider extends ChangeNotifier implements SessionScoped {
   /// that reverts on the next feed load and re-invites a duplicate.
   Set<String> _appliedPostIds = {};
 
+  /// The account [_appliedPostIds] belongs to, and the account it is KNOWN
+  /// for (read from disk or the server, not merely started). See
+  /// [appliedStateKnown].
+  String _appliedUid = '';
+  String _appliedKnownFor = '';
+
+  /// Bumped by every load and by sign-out, so an answer that arrives for a
+  /// superseded load is dropped instead of installed.
+  int _appliedLoadGen = 0;
+
+  /// Applies recorded while a load is in flight, merged into its answer.
+  final Set<String> _appliedDuringLoad = {};
+
   /// Posts the current user archived (deleted) this session.
   ///
   /// Screens that hold their OWN copy of a post list — My Posts loads the
@@ -566,6 +579,10 @@ class AppProvider extends ChangeNotifier implements SessionScoped {
     _conversations = [];
     _isLoadingConversations = false;
     _appliedPostIds = {};
+    _appliedUid = '';
+    _appliedKnownFor = '';
+    _appliedLoadGen++;
+    _appliedDuringLoad.clear();
     _archivedPostIds = const {};
     _createdPosts = const [];
     _editedPosts = const {};
@@ -1812,22 +1829,83 @@ class AppProvider extends ChangeNotifier implements SessionScoped {
   /// show a stable "Applied / Offer sent" state that survives refresh. One
   /// query for all of them; safe to call repeatedly (idempotent). Clears on
   /// logout (empty [userId]).
+  ///
+  /// The disk copy is read first, so after the first launch the answer is
+  /// there before any post can be opened (post detail holds its action bar
+  /// empty until [appliedStateKnown], rather than showing "Offer Service" and
+  /// flipping). The server's answer then replaces it.
   Future<void> loadMyApplications(String? userId) async {
     if (userId == null || userId.isEmpty) {
+      _appliedUid = '';
+      _appliedKnownFor = '';
+      _appliedLoadGen++;
       if (_appliedPostIds.isNotEmpty) {
         _appliedPostIds = {};
         notifyListeners();
       }
       return;
     }
+    final gen = ++_appliedLoadGen;
+    _appliedUid = userId;
+    _appliedDuringLoad.clear();
+    if (_appliedKnownFor != userId) {
+      final stored = await _readAppliedFromDisk(userId);
+      if (gen != _appliedLoadGen) return;
+      if (stored != null) {
+        _appliedPostIds = {...stored, ..._appliedDuringLoad};
+        _appliedKnownFor = userId;
+        notifyListeners();
+      }
+    }
     try {
       final apps = await ApplicationService.getMyApplications(userId);
-      _appliedPostIds = apps.map((a) => a.postId).where((id) => id.isNotEmpty).toSet();
+      // Signed out, or another load started, while this one was in flight.
+      if (gen != _appliedLoadGen) return;
+      // An apply that landed while the query was in flight may not be in its
+      // answer; keep it rather than flip that post back to "Offer Service".
+      _appliedPostIds = {
+        ...apps.map((a) => a.postId).where((id) => id.isNotEmpty),
+        ..._appliedDuringLoad,
+      };
+      _appliedKnownFor = userId;
       notifyListeners();
+      unawaited(_writeAppliedToDisk(userId, _appliedPostIds));
     } catch (e) {
       // Non-fatal: an unavailable applications query just leaves the last known
       // set in place (better than dropping every "Applied" badge on a blip).
+      // A failure is never published as "applied to nothing": the query
+      // throws, it does not return [].
       debugPrint('[AppProvider] loadMyApplications failed: $e');
+    }
+  }
+
+  /// Whether [hasAppliedTo] can be trusted for [userId] yet: true once the
+  /// applied set has come from disk or the server for this account.
+  bool appliedStateKnown(String userId) =>
+      userId.isNotEmpty && _appliedKnownFor == userId;
+
+  static String _appliedPrefsKey(String userId) =>
+      'help24_applied_posts_$userId';
+
+  /// Null when nothing is stored for [userId] (or it cannot be read), which
+  /// is different from an empty set: "applied to nothing" is a real answer.
+  static Future<Set<String>?> _readAppliedFromDisk(String userId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getStringList(_appliedPrefsKey(userId))?.toSet();
+    } catch (e) {
+      debugPrint('[AppProvider] applied set read failed: $e');
+      return null;
+    }
+  }
+
+  static Future<void> _writeAppliedToDisk(
+      String userId, Set<String> ids) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_appliedPrefsKey(userId), ids.toList());
+    } catch (e) {
+      debugPrint('[AppProvider] applied set write failed: $e');
     }
   }
 
@@ -1840,9 +1918,16 @@ class AppProvider extends ChangeNotifier implements SessionScoped {
   /// submission and its bookkeeping — the Jobs tab used one, nothing used the
   /// other, and the shared flow used neither.
   void markApplied(String postId) {
-    if (postId.isEmpty || _appliedPostIds.contains(postId)) return;
-    _appliedPostIds.add(postId);
+    if (postId.isEmpty) return;
+    _appliedDuringLoad.add(postId);
+    if (_appliedPostIds.contains(postId)) return;
+    _appliedPostIds = {..._appliedPostIds, postId};
     notifyListeners();
+    // Only once the set is complete: writing a partial set would make the
+    // disk claim "applied to these and nothing else" on the next launch.
+    if (_appliedUid.isNotEmpty && _appliedKnownFor == _appliedUid) {
+      unawaited(_writeAppliedToDisk(_appliedUid, _appliedPostIds));
+    }
   }
 
   // submitApplicationToPost / submitApplicationToJob removed. They were two
