@@ -16,6 +16,7 @@ import 'chat_resolution.dart';
 import 'chat_store.dart';
 import 'delivery_receipts.dart';
 import 'supabase_auth_bridge.dart';
+import 'notification_service.dart';
 
 /// Outcome of a delete-for-everyone attempt. Distinct cases so the UI can show
 /// an accurate message: [windowExpired] is the sender's 15-minute rule;
@@ -572,6 +573,8 @@ class ChatServiceSupabase {
   /// Call when the user opens a chat or new messages arrive while they are viewing it.
   static Future<void> markMessagesSeen(String chatId, String currentUserId) async {
     if (chatId.isEmpty || currentUserId.isEmpty) return;
+    // The person is looking at the chat: its notification goes, as in WhatsApp.
+    unawaited(NotificationService.clearChatNotification(chatId));
     try {
       // Mark individual message rows as seen.
       await _client
