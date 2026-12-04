@@ -1,0 +1,276 @@
+{
+  "admin-dashboard/app/accept-invite/submit/route.ts": {
+    "supabase_auth": 1
+  },
+  "admin-dashboard/app/api/admin/google-check/route.ts": {
+    "supabase_auth": 1
+  },
+  "admin-dashboard/app/api/admin/password-reset/route.ts": {
+    "table": 1
+  },
+  "admin-dashboard/app/api/admin/presence/route.ts": {
+    "table": 1
+  },
+  "admin-dashboard/app/auth/callback/route.ts": {
+    "supabase_auth": 1
+  },
+  "admin-dashboard/app/auth/continue/page.tsx": {
+    "rest_url": 1
+  },
+  "admin-dashboard/app/dashboard/disputes/refunds/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/insights/categories/page.tsx": {
+    "table": 2
+  },
+  "admin-dashboard/app/dashboard/insights/heatmap/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/insights/providers/page.tsx": {
+    "table": 2
+  },
+  "admin-dashboard/app/dashboard/insights/trends/page.tsx": {
+    "table": 3
+  },
+  "admin-dashboard/app/dashboard/marketplace/active-jobs/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/marketplace/completed/page.tsx": {
+    "table": 2
+  },
+  "admin-dashboard/app/dashboard/marketplace/jobs/page.tsx": {
+    "table": 2
+  },
+  "admin-dashboard/app/dashboard/marketplace/offers/page.tsx": {
+    "table": 2
+  },
+  "admin-dashboard/app/dashboard/marketplace/page.tsx": {
+    "table": 7
+  },
+  "admin-dashboard/app/dashboard/marketplace/requests/[id]/page.tsx": {
+    "table": 10
+  },
+  "admin-dashboard/app/dashboard/marketplace/requests/page.tsx": {
+    "table": 2
+  },
+  "admin-dashboard/app/dashboard/marketplace/type-check/page.tsx": {
+    "table": 2
+  },
+  "admin-dashboard/app/dashboard/operations/controls/page.tsx": {
+    "table": 3
+  },
+  "admin-dashboard/app/dashboard/overview/OverviewHeader.tsx": {
+    "supabase_auth": 1
+  },
+  "admin-dashboard/app/dashboard/overview/page.tsx": {
+    "table": 15,
+    "rpc": 1
+  },
+  "admin-dashboard/app/dashboard/partners/cards/page.tsx": {
+    "rpc": 1
+  },
+  "admin-dashboard/app/dashboard/payments/completed/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/payments/escrow/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/payments/failed/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/payments/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/payments/pending/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/users/actions.ts": {
+    "table": 1,
+    "supabase_auth": 1
+  },
+  "admin-dashboard/app/dashboard/users/active/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/users/admins/page.tsx": {
+    "table": 1
+  },
+  "admin-dashboard/app/dashboard/users/page.tsx": {
+    "table": 3
+  },
+  "admin-dashboard/app/login/LoginForm.tsx": {
+    "supabase_auth": 1
+  },
+  "admin-dashboard/app/partners/accept/page.tsx": {
+    "rpc": 1
+  },
+  "admin-dashboard/app/partners/actions.ts": {
+    "table": 5,
+    "rpc": 1,
+    "supabase_auth": 5
+  },
+  "admin-dashboard/components/AdminShell.tsx": {
+    "supabase_auth": 1
+  },
+  "admin-dashboard/components/auth/GoogleButton.tsx": {
+    "rest_url": 1
+  },
+  "admin-dashboard/components/IdleSignOut.tsx": {
+    "supabase_auth": 1
+  },
+  "admin-dashboard/lib/admin-identity.ts": {
+    "table": 1
+  },
+  "admin-dashboard/lib/live-ops.ts": {
+    "table": 11
+  },
+  "admin-dashboard/lib/market-data.ts": {
+    "table": 10
+  },
+  "admin-dashboard/lib/marketplace-actions.ts": {
+    "rpc": 1
+  },
+  "admin-dashboard/lib/marketplace-people.ts": {
+    "table": 10
+  },
+  "admin-dashboard/lib/media-link.ts": {
+    "rest_url": 2
+  },
+  "admin-dashboard/lib/member-profile.ts": {
+    "table": 12
+  },
+  "admin-dashboard/lib/partner-admin-actions.ts": {
+    "rpc": 3
+  },
+  "admin-dashboard/lib/partners/access.ts": {
+    "table": 1
+  },
+  "admin-dashboard/lib/partners/data.ts": {
+    "table": 7
+  },
+  "admin-dashboard/lib/password-reset.ts": {
+    "rest_url": 1,
+    "supabase_auth": 1
+  },
+  "admin-dashboard/lib/reputation.ts": {
+    "table": 1
+  },
+  "admin-dashboard/lib/security-feed.ts": {
+    "table": 11,
+    "rpc": 1
+  },
+  "admin-dashboard/lib/security-log.ts": {
+    "table": 3
+  },
+  "admin-dashboard/lib/supabase-server.ts": {
+    "supabase_auth": 2
+  },
+  "admin-dashboard/lib/transaction-posts.ts": {
+    "table": 2
+  },
+  "admin-dashboard/middleware.ts": {
+    "supabase_auth": 3
+  },
+  "mobile-app/lib/config/supabase_config.dart": {
+    "table": 1
+  },
+  "mobile-app/lib/http_client_with_token.dart": {
+    "rest_url": 2
+  },
+  "mobile-app/lib/main.dart": {
+    "table": 4
+  },
+  "mobile-app/lib/screens/applications_screen.dart": {
+    "realtime": 2
+  },
+  "mobile-app/lib/screens/messages_screen.dart": {
+    "table": 1,
+    "realtime": 2
+  },
+  "mobile-app/lib/screens/notifications_screen.dart": {
+    "table": 4
+  },
+  "mobile-app/lib/services/account_status_service.dart": {
+    "rpc": 1
+  },
+  "mobile-app/lib/services/agent_code_service.dart": {
+    "rpc": 2
+  },
+  "mobile-app/lib/services/application_service.dart": {
+    "table": 8
+  },
+  "mobile-app/lib/services/auth_service.dart": {
+    "table": 4
+  },
+  "mobile-app/lib/services/category_schema_service.dart": {
+    "table": 1
+  },
+  "mobile-app/lib/services/chat_push_ingest.dart": {
+    "rest_url": 3
+  },
+  "mobile-app/lib/services/chat_service_supabase.dart": {
+    "table": 28,
+    "realtime": 4
+  },
+  "mobile-app/lib/services/chat_sync.dart": {
+    "realtime": 2
+  },
+  "mobile-app/lib/services/delivery_receipts.dart": {
+    "table": 1,
+    "rest_url": 2
+  },
+  "mobile-app/lib/services/diagnostic_service.dart": {
+    "table": 6,
+    "storage": 6
+  },
+  "mobile-app/lib/services/dispute_service.dart": {
+    "storage": 1
+  },
+  "mobile-app/lib/services/location_registry.dart": {
+    "table": 1
+  },
+  "mobile-app/lib/services/notification_store.dart": {
+    "table": 4,
+    "realtime": 3
+  },
+  "mobile-app/lib/services/post_service.dart": {
+    "table": 16
+  },
+  "mobile-app/lib/services/profession_registry.dart": {
+    "table": 2
+  },
+  "mobile-app/lib/services/reference_registry.dart": {
+    "table": 1
+  },
+  "mobile-app/lib/services/report_service.dart": {
+    "storage": 1
+  },
+  "mobile-app/lib/services/saved_service.dart": {
+    "table": 6
+  },
+  "mobile-app/lib/services/storage_service.dart": {
+    "storage": 10
+  },
+  "mobile-app/lib/services/supabase_auth_bridge.dart": {
+    "edge_function": 1
+  },
+  "mobile-app/lib/services/support_service.dart": {
+    "storage": 1
+  },
+  "mobile-app/lib/services/user_profile_service.dart": {
+    "table": 10,
+    "rpc": 1
+  },
+  "mobile-app/lib/services/verification_service.dart": {
+    "rpc": 2,
+    "storage": 1
+  },
+  "mobile-app/lib/utils/feed_images.dart": {
+    "rest_url": 1
+  },
+  "mobile-app/lib/utils/photo_urls.dart": {
+    "rest_url": 2
+  },
+  "mobile-app/lib/widgets/job_status_card.dart": {
+    "table": 1
+  }
+}

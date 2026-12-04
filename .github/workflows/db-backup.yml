@@ -1,0 +1,134 @@
+# Nightly backup of the production database, proven restorable every night.
+#
+#   1. Dump production (read-only login help24_backup) in one snapshot.
+#   2. Restore the dump into a stock PostgreSQL 17 container on this runner and
+#      require every table to match production row for row.
+#   3. Encrypt (age, public key only) and upload to Cloudflare R2.
+#   4. Compare the live schema with supabase/schema/baseline.sql (drift check).
+#
+# Plaintext data exists only inside this runner and is gone when the job ends.
+# The repository is PUBLIC: nothing in this job may print data, row counts or
+# hashes. Setup and restore instructions: docs/runbooks/database-backup-and-restore.md
+name: Database backup
+
+on:
+  schedule:
+    - cron: "17 0 * * *" # 00:17 UTC = 03:17 Nairobi
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    services:
+      drill:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: drill
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      # Session pooler: GitHub runners have no IPv6, and the direct database
+      # host is IPv6-only. Session mode (port 5432) supports pg_dump.
+      PGHOST: aws-1-eu-west-1.pooler.supabase.com
+      PGPORT: "5432"
+      PGDATABASE: postgres
+      PGUSER: help24_backup.taohzhnvaitrpxcyjflq
+      PGSSLMODE: require
+      BACKUP_DIR: ${{ runner.temp }}/backup
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets are configured
+        env:
+          HAS_PG: ${{ secrets.SUPABASE_BACKUP_PASSWORD != '' }}
+          HAS_AGE: ${{ secrets.AGE_RECIPIENTS != '' }}
+          HAS_R2: ${{ secrets.R2_ACCOUNT_ID != '' && secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' && vars.R2_BUCKET != '' }}
+        run: |
+          missing=()
+          [[ "$HAS_PG" == true ]]  || missing+=("secret SUPABASE_BACKUP_PASSWORD")
+          [[ "$HAS_AGE" == true ]] || missing+=("secret AGE_RECIPIENTS")
+          [[ "$HAS_R2" == true ]]  || missing+=("secrets R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY and variable R2_BUCKET")
+          if (( ${#missing[@]} )); then
+            printf '::error::Not configured: %s\n' "${missing[@]}"
+            echo "See docs/runbooks/database-backup-and-restore.md, section 'One-time setup'."
+            exit 1
+          fi
+
+      - name: Install PostgreSQL 17 client and age
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          # Pinned age 1.4.0: the backup key is post-quantum, Ubuntu's age is too old.
+          bash scripts/db/install-age.sh
+
+      - name: Dump production (read-only, one snapshot)
+        env:
+          PGPASSWORD: ${{ secrets.SUPABASE_BACKUP_PASSWORD }}
+        run: bash scripts/db/backup.sh "$BACKUP_DIR"
+
+      - name: Restore drill into stock PostgreSQL 17
+        env:
+          DRILL_URL: postgres://postgres:drill@localhost:5432/postgres
+        run: bash scripts/db/restore-drill.sh "$BACKUP_DIR"
+
+      - name: Encrypt and upload to R2
+        env:
+          AGE_RECIPIENTS: ${{ secrets.AGE_RECIPIENTS }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+        run: bash scripts/db/package-upload.sh "$BACKUP_DIR"
+
+      - name: Schema drift check
+        id: drift
+        run: |
+          cp "$BACKUP_DIR/schema.sql" "$RUNNER_TEMP/live-schema.sql"
+          if [[ ! -f supabase/schema/baseline.sql ]]; then
+            echo "status=missing" >> "$GITHUB_OUTPUT"
+            echo "::warning::supabase/schema/baseline.sql does not exist yet. Download the 'live-schema' artifact of this run and commit it as that file."
+          elif diff -q supabase/schema/baseline.sql "$RUNNER_TEMP/live-schema.sql" > /dev/null; then
+            echo "status=same" >> "$GITHUB_OUTPUT"
+            echo "Live schema matches supabase/schema/baseline.sql."
+          else
+            echo "status=drift" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload live schema (schema only, no data)
+        if: steps.drift.outputs.status != 'same'
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-schema
+          path: ${{ runner.temp }}/live-schema.sql
+          retention-days: 14
+
+      - name: Fail on drift
+        if: steps.drift.outputs.status == 'drift'
+        run: |
+          echo "::error::The live schema differs from supabase/schema/baseline.sql. Someone changed production without committing the change (or committed a migration that was never applied). The backup itself succeeded."
+          echo "Changed lines (schema text only):"
+          diff supabase/schema/baseline.sql "$RUNNER_TEMP/live-schema.sql" | head -80 || true
+          exit 1
+
+      - name: Remove plaintext
+        if: always()
+        run: rm -rf "$BACKUP_DIR" "$RUNNER_TEMP/live-schema.sql"
