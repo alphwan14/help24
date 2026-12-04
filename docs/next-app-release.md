@@ -26,7 +26,16 @@ Build in WSL from a commit, never from Windows:
 
 ## Waiting
 
-Nothing since 1.0.14.
+Nothing since 1.0.14 Patch 2.
+
+## Shipped as 1.0.14+15 Patches 1 and 2 (2026-12-04)
+
+| Patch | Shorebird | From | Change | Verified |
+|---|---|---|---|---|
+| 1 | id 877144, 545,790 bytes | `c572bbb` (PR #52) | Sheets: every handle drags its sheet away | S20+, published APK, `patches/1` active (session help24-c8) |
+| 2 | 660,706 bytes | main `e10d6da` (PR #51 + #52) | Chat notification Reply / Mark as read go through the NestJS API (`/notifications/chat-read`, `/notifications/chat-reply`, backend `7ff6a82` live first) instead of writing to Supabase; carries Patch 1 | S20+, published APK, `patches/2` active; Mark as read on a test chat answered 404 from the API (fake chat id), i.e. the new route |
+
+Both Dart only: no native, dependency, icon or asset changes against `d9bd2a7`.
 
 ## Shipped as 1.0.14+15 (2026-12-04)
 
