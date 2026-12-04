@@ -227,7 +227,8 @@ Expect this to take hours, most of it the app patch. That is the reason for the 
 
 | Task | How |
 |---|---|
-| Rotate the DB password | `ALTER ROLE help24_backup PASSWORD '...'`, then update the GitHub secret |
+| Rotate the DB password | generate `$pw` in PowerShell, then from the repo root run `$pw \| node scripts/db/rotate-backup-password.mjs`. It sends Supabase only the SCRAM hash, proves the new password logs in the way the workflow does, and only then updates the GitHub secret. Then `Remove-Variable pw`. Never type the plaintext into the SQL editor: it is kept in editor history and statement logs |
+| Check a password without changing anything | `$pw \| node scripts/db/rotate-backup-password.mjs --check` |
 | Rotate the encryption key | create a new key (step 1) and put **both** public keys in `AGE_RECIPIENTS`, separated by a space. Keep the old private key until the last backup encrypted to it has expired (400 days for monthly copies) |
 | Revoke everything | `DROP ROLE help24_backup;` delete the R2 token; delete the GitHub secrets |
 | Restore drill failed | the run log names the failing step and, for a mismatch, the tables. Nothing was uploaded that night; the previous nights' backups are untouched |
