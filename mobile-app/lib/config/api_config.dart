@@ -77,6 +77,9 @@ class ApiConfig {
   /// Materials Advance: `/{postId}?user_id=` (quote) and `/{postId}/release` (send).
   static const String materialsAdvance = '$baseUrl/mpesa/materials-advance';
   static const String chatNotify       = '$baseUrl/notifications/chat-message';
+  /// Mark as read / Reply on a chat notification (notification_service.dart).
+  static const String chatRead         = '$baseUrl/notifications/chat-read';
+  static const String chatReply        = '$baseUrl/notifications/chat-reply';
   /// Journey ETA / distance / polyline. Proxied because the Google Routes key
   /// is a server key — Routes is a web service and cannot be locked to an
   /// Android package + SHA-1 the way the Maps SDK key is.

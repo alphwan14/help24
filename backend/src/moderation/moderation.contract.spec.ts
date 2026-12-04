@@ -60,6 +60,8 @@ describe('moderation contract — which routes a restriction can close', () => {
       'JobsController.markComplete': 'complete',
       'MpesaController.initiatePayment': 'pay',
       'NotificationsController.chatMessage': 'message',
+      // Reply from a chat notification: a message, so a restriction closes it too.
+      'NotificationsController.chatReply': 'message',
       'PromotionsController.createCampaign': 'promote',
       'PromotionsController.pay': 'promote',
       'PromotionsController.resume': 'promote',

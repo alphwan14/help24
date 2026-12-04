@@ -2,17 +2,17 @@
 // What the buttons on a chat notification do: Reply, Mark as read, Mute.
 //
 // They run wherever Android delivers the tap, usually a background isolate
-// with no app, no Supabase client and no signed-in widget tree. So everything
-// here talks REST with a [DeliveryReceipts.backgroundSession] token, the same
-// way the push handler acknowledges delivery, and writes exactly what the app
-// writes when the person does the same thing in the chat screen:
+// with no app and no widget tree. Reply and Mark as read go through the
+// NestJS API (CLAUDE.md, "Data access": nothing new talks to Supabase from the
+// app), signed with the Firebase ID token like every other API call:
 //
-//   Mark as read  ChatServiceSupabase.markMessagesSeen: incoming messages to
-//                 status 'seen' with seen_at, and this user's unread count to 0.
-//   Reply         ChatServiceSupabase.sendMessage: one text row, the chat's
-//                 last_message, then POST /notifications/chat-message so the
-//                 other person gets their push. Replying also reads the chat,
-//                 as it does in WhatsApp.
+//   Mark as read  POST /notifications/chat-read: the reader's incoming
+//                 messages become seen and their unread count 0, exactly what
+//                 opening the chat writes.
+//   Reply         POST /notifications/chat-reply: one text message as the
+//                 reader, the chat's preview, the other person's push, and the
+//                 chat read, as in WhatsApp. The id is made here, so a retried
+//                 reply is the same message.
 //   Mute          ChatLocalPrefs: the device-local mute the chat menu sets.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -23,10 +23,11 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import '../config/api_config.dart';
-import '../config/supabase_config.dart';
 import 'chat_local_prefs.dart';
-import 'chat_service_supabase.dart' show ChatServiceSupabase;
 import 'delivery_receipts.dart';
+
+/// The signed-in Firebase user and a fresh ID token.
+typedef ApiIdentity = ({String uid, String idToken});
 
 class ChatNotificationActions {
   ChatNotificationActions._();
@@ -37,132 +38,66 @@ class ChatNotificationActions {
 
   static bool isChatAction(String? id) => id == reply || id == read || id == mute;
 
-  /// The PATCH that marks [uid]'s incoming messages in [chatId] read. Never
-  /// touches the user's own messages; already-seen rows keep their stamp.
-  @visibleForTesting
-  static Uri seenUri(String chatId, String uid) => Uri.parse(
-        '${SupabaseConfig.supabaseUrl}/rest/v1/chat_messages'
-        '?chat_id=eq.${Uri.encodeQueryComponent(chatId)}'
-        '&sender_id=neq.${Uri.encodeQueryComponent(uid)}'
-        '&status=neq.seen',
-      );
-
-  /// Mark [chatId] read. True when the messages were stamped.
+  /// Mark [chatId] read. True when the server stamped it.
   static Future<bool> markRead(
     String chatId, {
-    BackgroundSession? session,
+    ApiIdentity? identity,
     http.Client? client,
-    DateTime? now,
-  }) async {
-    final c = client ?? http.Client();
-    try {
-      final s = session ?? await DeliveryReceipts.backgroundSession(client: c);
-      if (s == null) return false;
-      final headers = DeliveryReceipts.headersFor(s.jwt);
-      final res = await c
-          .patch(
-            seenUri(chatId, s.uid),
-            headers: {...headers, 'Prefer': 'return=minimal'},
-            body: jsonEncode({'status': 'seen', 'seen_at': (now ?? DateTime.now()).toUtc().toIso8601String()}),
-          )
-          .timeout(const Duration(seconds: 8));
-      if (res.statusCode >= 300) {
-        debugPrint('[CHAT_NOTIFY][ACTION] mark read refused ${res.statusCode}');
-        return false;
-      }
-      // The unread badge, as markMessagesSeen resets it. Best effort.
-      try {
-        final row = await c
-            .get(
-              Uri.parse('${SupabaseConfig.supabaseUrl}/rest/v1/chats'
-                  '?id=eq.${Uri.encodeQueryComponent(chatId)}&select=user1,user2'),
-              headers: headers,
-            )
-            .timeout(const Duration(seconds: 8));
-        final rows = jsonDecode(row.body);
-        if (rows is List && rows.isNotEmpty) {
-          final col = rows.first['user1'] == s.uid ? 'user1_unread_count' : 'user2_unread_count';
-          await c
-              .patch(
-                Uri.parse('${SupabaseConfig.supabaseUrl}/rest/v1/chats?id=eq.${Uri.encodeQueryComponent(chatId)}'),
-                headers: {...headers, 'Prefer': 'return=minimal'},
-                body: jsonEncode({col: 0}),
-              )
-              .timeout(const Duration(seconds: 8));
-        }
-      } catch (_) {}
-      return true;
-    } catch (e) {
-      debugPrint('[CHAT_NOTIFY][ACTION] mark read failed: $e');
-      return false;
-    } finally {
-      if (client == null) c.close();
-    }
-  }
+  }) =>
+      _post(
+        ApiConfig.chatRead,
+        (who) => {'chatId': chatId, 'userId': who.uid},
+        identity: identity,
+        client: client,
+        what: 'mark read',
+      );
 
-  /// Send [text] to [chatId] from the notification. True when the message was
-  /// stored; the other person's push and the read stamp are best effort after.
+  /// Send [text] to [chatId] from the notification. True when the message
+  /// was stored; the server pushes it and reads the chat.
   static Future<bool> sendReply(
     String chatId,
     String text, {
-    BackgroundSession? session,
-    ({String uid, String idToken})? identity,
+    ApiIdentity? identity,
     http.Client? client,
     String? messageId,
-  }) async {
+  }) {
     final body = text.trim();
-    if (body.isEmpty) return false;
+    if (body.isEmpty) return Future.value(false);
+    final id = messageId ?? const Uuid().v4();
+    return _post(
+      ApiConfig.chatReply,
+      (who) => {'chatId': chatId, 'senderId': who.uid, 'content': body, 'messageId': id},
+      identity: identity,
+      client: client,
+      what: 'reply',
+    );
+  }
+
+  static Future<bool> _post(
+    String url,
+    Map<String, String> Function(ApiIdentity who) body, {
+    required String what,
+    ApiIdentity? identity,
+    http.Client? client,
+  }) async {
     final c = client ?? http.Client();
     try {
       final who = identity ?? await DeliveryReceipts.firebaseIdentity();
       if (who == null) return false;
-      final s = session ?? await DeliveryReceipts.backgroundSession(client: c, identity: () async => who);
-      if (s == null) return false;
-      final headers = DeliveryReceipts.headersFor(s.jwt);
-      // A client id makes a retried insert the same message, as the outbox does.
-      final id = messageId ?? const Uuid().v4();
-      final insert = await c
+      final res = await c
           .post(
-            Uri.parse('${SupabaseConfig.supabaseUrl}/rest/v1/chat_messages'),
-            headers: {...headers, 'Prefer': 'return=minimal'},
-            body: jsonEncode({'id': id, 'chat_id': chatId, 'sender_id': s.uid, 'content': body, 'type': 'text'}),
+            Uri.parse(url),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${who.idToken}'},
+            body: jsonEncode(body(who)),
           )
-          .timeout(const Duration(seconds: 10));
-      if (insert.statusCode >= 300 && insert.statusCode != 409) {
-        debugPrint('[CHAT_NOTIFY][ACTION] reply refused ${insert.statusCode}');
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode >= 300) {
+        debugPrint('[CHAT_NOTIFY][ACTION] $what refused ${res.statusCode}');
         return false;
       }
-      try {
-        await c
-            .patch(
-              Uri.parse('${SupabaseConfig.supabaseUrl}/rest/v1/chats?id=eq.${Uri.encodeQueryComponent(chatId)}'),
-              headers: {...headers, 'Prefer': 'return=minimal'},
-              body: jsonEncode({
-                'last_message': ChatServiceSupabase.previewFor(type: 'text', content: body),
-                'updated_at': DateTime.now().toUtc().toIso8601String(),
-              }),
-            )
-            .timeout(const Duration(seconds: 8));
-      } catch (_) {}
-      try {
-        await c
-            .post(
-              Uri.parse(ApiConfig.chatNotify),
-              headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ${who.idToken}'},
-              body: jsonEncode({
-                'chatId': chatId,
-                'senderId': s.uid,
-                'messagePreview': body.length > 100 ? '${body.substring(0, 100)}…' : body,
-              }),
-            )
-            .timeout(const Duration(seconds: 8));
-      } catch (e) {
-        debugPrint('[CHAT_NOTIFY][ACTION] reply push failed: $e');
-      }
-      await markRead(chatId, session: s, client: c);
       return true;
     } catch (e) {
-      debugPrint('[CHAT_NOTIFY][ACTION] reply failed: $e');
+      debugPrint('[CHAT_NOTIFY][ACTION] $what failed: $e');
       return false;
     } finally {
       if (client == null) c.close();

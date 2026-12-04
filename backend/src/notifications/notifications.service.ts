@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { MulticastMessage } from 'firebase-admin/messaging';
 import { SupabaseService } from '../supabase/supabase.service';
 import { FirebaseAdminService } from './firebase-admin.service';
@@ -329,6 +330,89 @@ export class NotificationsService {
         `[FCM][ERROR] type=${payload.type} userId=${payload.userId} — ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  // ── Chat notification actions (Reply, Mark as read) ────────────────────────
+
+  /**
+   * The chat's two participants, or null when the chat does not exist or
+   * [userId] is not one of them. This client bypasses RLS, so this is the
+   * check the chat_messages_participant policy (migration 061) made when the
+   * app wrote directly.
+   */
+  private async chatFor(chatId: string, userId: string): Promise<{ user1: string; user2: string } | null> {
+    const { data: chat, error } = await this.supabase.client
+      .from('chats')
+      .select('user1, user2')
+      .eq('id', chatId)
+      .maybeSingle();
+    if (error || !chat) return null;
+    const user1 = chat.user1 as string;
+    const user2 = chat.user2 as string;
+    return userId === user1 || userId === user2 ? { user1, user2 } : null;
+  }
+
+  /** Mark [userId]'s incoming messages in [chatId] seen and zero their count,
+   *  as ChatServiceSupabase.markMessagesSeen does when the chat is opened. */
+  async markChatRead(params: { chatId: string; userId: string }): Promise<{ ok: boolean }> {
+    const chat = await this.chatFor(params.chatId, params.userId);
+    if (!chat) throw new NotFoundException('Chat not found');
+    const { error } = await this.supabase.client
+      .from('chat_messages')
+      .update({ status: 'seen', seen_at: new Date().toISOString() })
+      .eq('chat_id', params.chatId)
+      .neq('sender_id', params.userId)
+      .neq('status', 'seen');
+    if (error) {
+      this.logger.warn(`[NOTIFY][CHAT_READ] chatId=${params.chatId} failed: ${error.message}`);
+      throw new InternalServerErrorException('Could not mark the chat read');
+    }
+    const countCol = chat.user1 === params.userId ? 'user1_unread_count' : 'user2_unread_count';
+    const { error: countErr } = await this.supabase.client
+      .from('chats')
+      .update({ [countCol]: 0 })
+      .eq('id', params.chatId);
+    if (countErr) this.logger.warn(`[NOTIFY][CHAT_READ] unread count not reset: ${countErr.message}`);
+    return { ok: true };
+  }
+
+  /** One text reply from the notification: stored, previewed, pushed, read. */
+  async replyToChat(params: {
+    chatId: string;
+    senderId: string;
+    content: string;
+    messageId?: string;
+  }): Promise<{ ok: boolean; id: string }> {
+    const chat = await this.chatFor(params.chatId, params.senderId);
+    if (!chat) throw new NotFoundException('Chat not found');
+    const id = params.messageId ?? randomUUID();
+    const { error } = await this.supabase.client.from('chat_messages').insert({
+      id,
+      chat_id: params.chatId,
+      sender_id: params.senderId,
+      content: params.content,
+      type: 'text',
+    });
+    // 23505: this id is already stored, i.e. a retry of a reply that went.
+    if (error && error.code !== '23505') {
+      this.logger.warn(`[NOTIFY][CHAT_REPLY] chatId=${params.chatId} refused: ${error.code} ${error.message}`);
+      // The moderation trigger (migration 116) refuses a restricted sender.
+      if (error.code === '42501' || error.code === 'P0001') throw new ForbiddenException('You cannot send messages right now');
+      throw new InternalServerErrorException('Could not send the reply');
+    }
+    const preview = params.content.length > 100 ? `${params.content.slice(0, 100)}…` : params.content;
+    const { error: chatErr } = await this.supabase.client
+      .from('chats')
+      .update({ last_message: preview, updated_at: new Date().toISOString() })
+      .eq('id', params.chatId);
+    if (chatErr) this.logger.warn(`[NOTIFY][CHAT_REPLY] preview not updated: ${chatErr.message}`);
+    if (!error) {
+      await this.sendChatNotification({ chatId: params.chatId, senderId: params.senderId, messagePreview: params.content })
+        .catch((e) => this.logger.warn(`[NOTIFY][CHAT_REPLY] push failed: ${e?.message ?? e}`));
+    }
+    await this.markChatRead({ chatId: params.chatId, userId: params.senderId })
+      .catch((e) => this.logger.warn(`[NOTIFY][CHAT_REPLY] read not marked: ${e?.message ?? e}`));
+    return { ok: true, id };
   }
 
   // ── Chat message notifications ─────────────────────────────────────────────
