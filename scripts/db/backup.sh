@@ -72,7 +72,7 @@ psql -X -A -t -v ON_ERROR_STOP=1 \
   -c "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY 1" > "$OUT/roles.txt"
 
 # 5. Normalised schema dump for the drift check.
-"$HERE/schema-dump.sh" "$OUT/schema.sql"
+bash "$HERE/schema-dump.sh" "$OUT/schema.sql"
 
 finished=$(date +%s)
 {
