@@ -3,6 +3,7 @@ import { recordSecurityEvent } from "@/lib/security-log";
 import { ApiError, restoreAdminSession } from "@/lib/api";
 import { storeArbitrationToken } from "@/lib/arbitration-session";
 import { getServerAccessToken } from "@/lib/supabase-server";
+import { rememberGreetingName } from "@/lib/greeting-cookie";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
     const result = await restoreAdminSession(accessToken);
 
     await storeArbitrationToken(result.token);
+    await rememberGreetingName(result.name, result.email);
     await recordSecurityEvent(
       { event: "console.opened", outcome: "success", actorKind: "admin", email: result.email, role: result.role, detail: signInMethod(request) },
       request.headers,

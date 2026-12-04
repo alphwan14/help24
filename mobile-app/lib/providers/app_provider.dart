@@ -29,6 +29,7 @@ import '../utils/feature_errors.dart';
 import '../utils/feed_scope.dart';
 import '../utils/proximity.dart';
 import '../utils/feed_images.dart';
+import '../utils/post_photos.dart';
 import '../utils/photo_urls.dart';
 import 'connectivity_provider.dart' show NetworkHealth;
 
@@ -2074,6 +2075,11 @@ class AppProvider extends ChangeNotifier implements SessionScoped {
       if (!_warmedAvatarUrls.add('card:${p.images.first}')) continue;
       unawaited(warmFeedCardImage(p.images.first));
     }
+    // And the full-size cover on disk, behind the thumbnails, so opening a
+    // post shows its photo at once (utils/post_photos.dart). A few on mobile
+    // data, more on Wi-Fi.
+    unawaited(prefetchPostPhotos(
+        list.where((p) => p.images.isNotEmpty).map((p) => p.images.first)));
   }
 
   /// The cover images of the first [count] posts, in order — the screenful the

@@ -44,6 +44,7 @@ import '../utils/vetting_labels.dart';
 import '../widgets/vetting_badge.dart';
 import '../widgets/vetting_gate.dart';
 import '../utils/photo_urls.dart';
+import '../utils/post_photos.dart';
 
 /// Production post detail, the conversion surface of Help24.
 ///
@@ -880,6 +881,17 @@ class _ImageCarousel extends StatefulWidget {
 class _ImageCarouselState extends State<_ImageCarousel> {
   int _page = 0;
   Offset _doubleTapAt = Offset.zero;
+  bool _warmed = false;
+
+  /// Decode every photo now, while the post is being read, so tapping one
+  /// opens the gallery from memory with no wait (utils/post_photos.dart).
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_warmed) return;
+    _warmed = true;
+    warmPostPhotos(context, widget.images);
+  }
 
   /// Tap opens the photo; DOUBLE-tap opens it already zoomed in on the spot
   /// touched. The header is too small to zoom in place, and before this the
@@ -914,15 +926,15 @@ class _ImageCarouselState extends State<_ImageCarousel> {
             child: CachedNetworkImage(
               imageUrl: displayPhotoUrl(widget.images[index]),
               fit: BoxFit.cover,
-              placeholder: (_, __) => Container(
+              // The card's thumbnail until the sharp photo is decoded, never
+              // a spinner over an empty box.
+              fadeInDuration: const Duration(milliseconds: 120),
+              fadeOutDuration: Duration.zero,
+              placeholderFadeInDuration: Duration.zero,
+              placeholder: (_, __) => ColoredBox(
                 color: AppTheme.darkCard,
-                child: const Center(
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
+                child: PostPhotoPlaceholder(
+                    storedUrl: widget.images[index], fit: BoxFit.cover),
               ),
               errorWidget: (_, __, ___) => Container(
                 color: AppTheme.darkCard,
@@ -1100,8 +1112,13 @@ class _FullScreenGalleryState extends State<_FullScreenGallery> {
                 child: CachedNetworkImage(
                   imageUrl: displayPhotoUrl(widget.images[index]),
                   fit: BoxFit.contain,
-                  placeholder: (_, __) => const Center(
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                  fadeInDuration: const Duration(milliseconds: 120),
+                  fadeOutDuration: Duration.zero,
+                  placeholderFadeInDuration: Duration.zero,
+                  placeholder: (_, __) => PostPhotoPlaceholder(
+                    storedUrl: widget.images[index],
+                    fit: BoxFit.contain,
+                    spinnerColor: Colors.white70,
                   ),
                   errorWidget: (_, __, ___) => const Icon(
                       AppIcons.imageMissing,

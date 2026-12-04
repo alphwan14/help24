@@ -102,13 +102,18 @@ function transient(error: { name?: string; status?: number }): boolean {
  * the same moment was not always readable by the server yet on a phone, which
  * is what failed the first try. An answer that may be a blip is asked once more.
  */
-async function askAdminGate(accessToken: string | undefined): Promise<GoogleResult> {
+async function askAdminGate(accessToken: string | undefined, supabaseMs: number): Promise<GoogleResult> {
   let verdict: GoogleResult = { ok: false, error: "google-failed" };
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await sleep(700);
     verdict = (await fetch("/api/admin/google-check", {
       method: "POST",
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      headers: {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        // How long Supabase took to accept Google's token, for the security
+        // log, so a slow sign-in says which step was slow.
+        "X-H24-Supabase-Ms": String(Math.round(supabaseMs)),
+      },
     })
       .then((r) => r.json())
       .catch(() => ({ ok: false, error: "google-failed" }))) as GoogleResult;
@@ -237,13 +242,15 @@ export default function GoogleButton({
         callback: async ({ credential }) => {
           const { onBusy: busy, onDone: done } = handlers.current;
           busy(true);
+          const started = performance.now();
           const { data, error } = await signInToSupabase(credential, nonce.raw);
+          const supabaseMs = performance.now() - started;
           if (error) {
             busy(false);
             done({ ok: false, error: idTokenError(error) });
             return;
           }
-          const verdict = await askAdminGate(data.session?.access_token);
+          const verdict = await askAdminGate(data.session?.access_token, supabaseMs);
           if (!verdict.ok) {
             // The server signs a refused session out; make sure this tab is too.
             await getSupabaseBrowser().auth.signOut({ scope: "local" }).catch(() => {});

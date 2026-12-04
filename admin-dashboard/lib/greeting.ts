@@ -3,9 +3,9 @@ import type { AdminAlert } from "./alerts";
 /**
  * The Overview greeting, as pure functions (lib/greeting.test.mjs pins them).
  *
- * Computed in the BROWSER only: Overview is cached and shared by every admin
- * (revalidate 60), so a name rendered on the server would be served to the
- * next admin too, and a time of day rendered there would be the server's.
+ * Rendered on the server per request (Overview is force-dynamic) from the
+ * name cookie (lib/greeting-cookie.ts) and Nairobi time, then the browser
+ * re-reads the clock in the viewer's own zone (app/dashboard/overview).
  */
 
 export const DEFAULT_TIME_ZONE = "Africa/Nairobi";
