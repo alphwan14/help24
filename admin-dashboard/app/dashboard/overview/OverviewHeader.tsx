@@ -22,16 +22,20 @@ const GENERAL = "/dashboard/overview";
  * The Overview heading and its tabs. On General it opens with a greeting and
  * the queue of work waiting; the other tabs keep the plain heading.
  *
- * Everything personal or time-dependent is resolved in the browser after
- * mount. Until then the space holds skeleton bars of the final height, so
- * nothing jumps and no wrong greeting is ever shown.
+ * The greeting arrives with the page: the server renders it from the name
+ * cookie and Nairobi time (./layout.tsx). After mount the browser re-reads the
+ * clock in the viewer's own zone. Only when the server did not know the name
+ * yet (a session from before the cookie existed) is it looked up here, behind
+ * a skeleton of the final height, so nothing jumps and no wrong name shows.
  */
-export default function OverviewHeader() {
+export type InitialGreeting = { greeting: string; date: string; name: string | null };
+
+export default function OverviewHeader({ initial }: { initial: InitialGreeting }) {
   const onGeneral = usePathname() === GENERAL;
   return (
     <>
       <div className="page-header">
-        {onGeneral && <Greeting />}
+        {onGeneral && <Greeting initial={initial} />}
         <h1 className={onGeneral ? "sr-only" : undefined}>Overview</h1>
         {!onGeneral && <p>Platform health at a glance</p>}
       </div>
@@ -41,9 +45,10 @@ export default function OverviewHeader() {
   );
 }
 
-function Greeting() {
-  const [clock, setClock] = useState<{ greeting: string; date: string } | null>(null);
-  const [name, setName] = useState<string | null | undefined>(undefined); // undefined = still resolving
+function Greeting({ initial }: { initial: InitialGreeting }) {
+  const [clock, setClock] = useState<{ greeting: string; date: string }>({ greeting: initial.greeting, date: initial.date });
+  // undefined = still resolving; the server's name is final when it has one.
+  const [name, setName] = useState<string | null | undefined>(initial.name ?? undefined);
 
   // Time of day and date, in the viewer's zone; re-read each minute so a page
   // left open across 12:00 or 17:00 does not keep saying the wrong thing.
@@ -58,8 +63,12 @@ function Greeting() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Who is looking: the admin profile's name, else the session email.
+  // Who is looking, when the server did not know: the admin profile's name,
+  // else the session email. That lookup also writes the cookie, so the next
+  // visit has the name in its first HTML.
+  const serverKnew = initial.name !== null;
   useEffect(() => {
+    if (serverKnew) return;
     let cancelled = false;
     const giveUp = window.setTimeout(() => !cancelled && setName((n) => (n === undefined ? null : n)), 2500);
     (async () => {
@@ -87,9 +96,9 @@ function Greeting() {
       cancelled = true;
       window.clearTimeout(giveUp);
     };
-  }, []);
+  }, [serverKnew]);
 
-  const ready = clock !== null && name !== undefined;
+  const ready = name !== undefined;
 
   return (
     <div className="min-w-0">
@@ -103,11 +112,7 @@ function Greeting() {
       ) : (
         <div className="h-7 w-56 max-w-full rounded-md bg-gray-100 animate-pulse" aria-hidden="true" />
       )}
-      {clock ? (
-        <div className="text-[13px] text-gray-500 mt-1">{clock.date}</div>
-      ) : (
-        <div className="h-4 w-32 rounded bg-gray-100 animate-pulse mt-1.5" aria-hidden="true" />
-      )}
+      <div className="text-[13px] text-gray-500 mt-1">{clock.date}</div>
     </div>
   );
 }

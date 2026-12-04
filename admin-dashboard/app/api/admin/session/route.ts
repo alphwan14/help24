@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { ADMIN_TOKEN_COOKIE } from "@/lib/api";
+import { GREETING_NAME_COOKIE } from "@/lib/greeting-cookie";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,8 @@ export const dynamic = "force-dynamic";
  * is sign somebody's arbitration access out.
  */
 export async function DELETE() {
-  (await cookies()).delete(ADMIN_TOKEN_COOKIE);
+  const store = await cookies();
+  store.delete(ADMIN_TOKEN_COOKIE);
+  store.delete(GREETING_NAME_COOKIE);
   return new NextResponse(null, { status: 204 });
 }

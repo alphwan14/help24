@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { GREETING_NAME_COOKIE, rememberGreetingName } from "./greeting-cookie";
 import {
   ADMIN_TOKEN_COOKIE,
   ApiError,
@@ -45,6 +46,7 @@ export async function connectArbitration(
   if (!admin) return { ok: false, error: "Invalid or inactive admin token." };
 
   await storeArbitrationToken(token);
+  await rememberGreetingName(admin.name, admin.email);
 
   revalidatePath("/dashboard/disputes");
   return { ok: true, email: admin.email };
@@ -53,6 +55,7 @@ export async function connectArbitration(
 export async function disconnectArbitration(): Promise<void> {
   const store = await cookies();
   store.delete(ADMIN_TOKEN_COOKIE);
+  store.delete(GREETING_NAME_COOKIE);
   revalidatePath("/dashboard/disputes");
 }
 

@@ -6,6 +6,7 @@ import { storeArbitrationToken } from "@/lib/arbitration-session";
 import type { GoogleSignInError } from "@/lib/google-sign-in";
 import type { ArbitrationIdentity } from "@/lib/arbitration-client";
 import { recordSecurityEvent } from "@/lib/security-log";
+import { rememberGreetingName } from "@/lib/greeting-cookie";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ const DENIAL: Record<"unlinked" | "not_admin" | "unavailable", GoogleSignInError
  * dashboard opens straight away instead of behind "Opening the console".
  */
 export async function POST(request: Request) {
+  const started = performance.now();
   const bearer = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
   const supabase = await createSessionWriter();
   const {
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
     const identity = await connect(bearer);
     if (identity.connected) {
       await recordSecurityEvent(
-        { event: "console.opened", outcome: "success", actorKind: "admin", email: identity.email, role: identity.role, detail: { method: "google" } },
+        { event: "console.opened", outcome: "success", actorKind: "admin", email: identity.email, role: identity.role, detail: { method: "google", ...timings(request, started) } },
         request.headers,
       );
     }
@@ -67,6 +69,16 @@ export async function POST(request: Request) {
   return NextResponse.json({ ok: false, error: DENIAL[access.reason] });
 }
 
+/** Where a Google sign-in spent its time: Supabase accepting the token (the
+ *  page measures it) and this check. Durations only. */
+function timings(request: Request, started: number): { supabase_ms?: number; check_ms: number } {
+  const reported = Number(request.headers.get("x-h24-supabase-ms"));
+  const check_ms = Math.round(performance.now() - started);
+  return Number.isFinite(reported) && reported >= 0 && reported < 600_000
+    ? { supabase_ms: Math.round(reported), check_ms }
+    : { check_ms };
+}
+
 /** Mint and store the backend key. A failure here is not a refusal: the
  *  dashboard's own restore (AdminShell) tries again on arrival. */
 async function connect(bearer: string | undefined): Promise<ArbitrationIdentity> {
@@ -75,6 +87,7 @@ async function connect(bearer: string | undefined): Promise<ArbitrationIdentity>
   try {
     const result = await restoreAdminSession(token);
     await storeArbitrationToken(result.token);
+    await rememberGreetingName(result.name, result.email);
     return { connected: true, email: result.email, name: result.name, role: result.role };
   } catch {
     return { connected: false };

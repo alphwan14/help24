@@ -109,7 +109,15 @@ export default function LoginForm({ query }: { query: LoginQuery }) {
     if (result.ok) {
       // google-check already set console access, so the dashboard opens as is.
       if (result.identity?.connected) rememberIdentity(result.identity);
-      router.replace(DASHBOARD_HOME);
+      // A full page load, not router.replace. On 2 Dec 2026 the check finished
+      // on the server (security log 05:10:38, backend restore 0.7 s) and the
+      // dashboard never opened: no /admin/me for four minutes, until the admin
+      // gave up and used a password. On 1 Dec the same gap was 15 s against
+      // 2-4 s normally. Google's callback runs outside React, and the client
+      // router's queue is the only thing between that answer and the page;
+      // it is known to stall here (app/api/admin/session/route.ts). A document
+      // navigation has no queue to wait in, and the scripts are cached.
+      window.location.replace(DASHBOARD_HOME);
       return;
     }
     const message = URL_MESSAGES[result.error];

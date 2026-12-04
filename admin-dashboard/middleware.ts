@@ -76,6 +76,8 @@ function withTiming<T extends NextResponse>(res: T, t: { start: number; auth?: n
  */
 /** lib/api.ts ADMIN_TOKEN_COOKIE (that module is server-only, not for middleware). */
 const ADMIN_TOKEN_COOKIE = "h24_admin_token";
+/** lib/greeting-cookie.ts GREETING_NAME_COOKIE (also server-only). */
+const GREETING_NAME_COOKIE = "h24_admin_greet";
 
 async function expiredSession(
   supabase: ReturnType<typeof createMiddlewareClient>,
@@ -91,6 +93,7 @@ async function expiredSession(
   const redirect = NextResponse.redirect(new URL("/login?error=session-limit", request.url));
   for (const c of response.cookies.getAll()) redirect.cookies.set(c);
   redirect.cookies.delete(ADMIN_TOKEN_COOKIE);
+  redirect.cookies.delete(GREETING_NAME_COOKIE);
   return redirect;
 }
 

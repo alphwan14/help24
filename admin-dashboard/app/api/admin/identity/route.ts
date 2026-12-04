@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentAdmin } from "@/lib/api";
+import { rememberGreetingName } from "@/lib/greeting-cookie";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,8 @@ export async function GET() {
     if (!admin) {
       return NextResponse.json({ connected: false });
     }
+    // Keeps Overview's server-rendered greeting in step with the key's owner.
+    await rememberGreetingName(admin.name, admin.email);
     return NextResponse.json({
       connected: true,
       email: admin.email,
