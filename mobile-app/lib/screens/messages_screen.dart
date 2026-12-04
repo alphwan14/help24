@@ -2729,31 +2729,74 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }) async {
     HapticFeedback.heavyImpact();
     if (!mounted) return;
-    final colors = AppColors.of(context);
-    final act = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: Icon(icon, size: 28, color: colors.cautionText),
-        title: Text(title, textAlign: TextAlign.center),
-        content: Text(
-          body,
-          textAlign: TextAlign.center,
-          style: TextStyle(height: 1.4, color: colors.contentSecondary),
-        ),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Not now'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(actionLabel),
-          ),
-        ],
-      ),
+    final act = await _askInSheet(
+      icon: icon,
+      iconColor: AppColors.of(context).cautionText,
+      title: title,
+      body: body,
+      actionLabel: actionLabel,
     );
-    if (act == true) await onAction();
+    if (act) await onAction();
+  }
+
+  /// One question with one way forward, asked from the bottom of the screen
+  /// where the thumb already is. Dragging it away, tapping outside and Back
+  /// all mean "Not now", the same as the button.
+  Future<bool> _askInSheet({
+    IconData? icon,
+    Color? iconColor,
+    required String title,
+    required String body,
+    required String actionLabel,
+  }) async {
+    final answer = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheet) {
+        final c = AppColors.of(sheet);
+        return Material(
+          color: c.surface,
+          shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheetTop),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SheetHandle(),
+                  if (icon != null) ...[
+                    Icon(icon, size: 28, color: iconColor ?? c.contentPrimary),
+                    const SizedBox(height: AppSpace.md),
+                  ],
+                  Text(title, style: AppTypeScale.headingM.copyWith(color: c.contentPrimary)),
+                  const SizedBox(height: AppSpace.xs),
+                  Text(body, style: AppTypeScale.bodyM.copyWith(color: c.contentSecondary)),
+                  const SizedBox(height: AppSpace.xl),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(sheet).pop(true),
+                      child: Text(actionLabel),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton(
+                      onPressed: () => Navigator.of(sheet).pop(false),
+                      child: const Text('Not now'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    return answer == true;
   }
 
   Future<void> _stopLiveSharing() async {
@@ -2777,26 +2820,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // rather than only a visual one.
     HapticFeedback.mediumImpact();
     final partner = _partnerName.trim();
-    final notify = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text("You've arrived"),
-        content: Text(
-          'Send ${partner.isEmpty ? 'them' : partner} a heads-up that you are at the location?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Not now'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Notify'),
-          ),
-        ],
-      ),
+    // A sheet, not a dialog: auto-arrival can fire while the phone is still
+    // coming out of a pocket, and the answer should sit under the thumb.
+    final notify = await _askInSheet(
+      title: "You've arrived",
+      body: 'Send ${partner.isEmpty ? 'them' : partner} a heads-up that you are at the location?',
+      actionLabel: 'Notify',
     );
-    if (notify == true && mounted) {
+    if (notify && mounted) {
       // Through the outbox like any message, so it survives a dead zone at
       // the gate. The thread draws it as an "arrived" event pill.
       await _sendText(kArrivalNoticeText);

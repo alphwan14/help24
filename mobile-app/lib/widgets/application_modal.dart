@@ -135,144 +135,158 @@ class _ApplicationModalState extends State<ApplicationModal> {
         color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
         borderRadius: AppRadius.sheetTop,
       ),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: 24,
-            right: 24,
-            top: 16,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SheetHandle(margin: EdgeInsets.zero),
-              const SizedBox(height: 24),
-
-              // Header
-              Row(
-                children: [
-                  const IconBadge(AppIcons.send, color: AppTheme.primaryAccent),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _headerTitle,
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.title,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-
-              // Message Field
-              Row(
-                children: [
-                  Text('Message', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(width: 6),
-                  Text(
-                    '(optional)',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: isDark ? AppTheme.darkTextTertiary : AppTheme.lightTextTertiary,
-                        ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _messageController,
-                maxLines: 4,
-                decoration: InputDecoration(
-                  hintText: _messagePlaceholder,
-                  hintMaxLines: 3,
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Failure, stated in place. The sheet stays open and the typed
-              // message is preserved, so retrying costs a single tap.
-              if (_failure != null) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppTheme.errorRed.withValues(alpha: 0.10),
-                    borderRadius: AppRadius.mdAll,
-                    border: Border.all(
-                      color: AppTheme.errorRed.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.only(top: 1),
-                        child: Icon(AppIcons.error,
-                            color: AppTheme.errorRed, size: 19),
+      // The handle and header sit ABOVE the scroll view, never inside it. A
+      // scroll view that overflows claims every vertical drag that starts in
+      // it, so a handle inside one cannot move the sheet. See [SheetHandle].
+      //
+      // No keyboard inset here: the caller (post_flows) already lifts the
+      // whole sheet above the keyboard. Adding it again inside put a
+      // keyboard-sized blank under the Send button.
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SheetHandle(margin: EdgeInsets.zero),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    const IconBadge(AppIcons.send, color: AppTheme.primaryAccent),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _headerTitle,
+                            style: Theme.of(context).textTheme.headlineSmall,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.title,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _failure!.title,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+
+                  // Message Field
+                  Row(
+                    children: [
+                      Text('Message', style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(width: 6),
+                      Text(
+                        '(optional)',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: isDark ? AppTheme.darkTextTertiary : AppTheme.lightTextTertiary,
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _failure!.message,
-                              style: const TextStyle(fontSize: 13, height: 1.35),
-                            ),
-                          ],
-                        ),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 16),
-              ],
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _messageController,
+                    maxLines: 4,
+                    decoration: InputDecoration(
+                      hintText: _messagePlaceholder,
+                      hintMaxLines: 3,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
 
-              // Submit Button
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _isSubmitting ? null : _submit,
-                  child: _isSubmitting
-                      ? const SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Text(
-                          _failure == null ? _submitLabel : 'Try again',
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  // Failure, stated in place. The sheet stays open and the typed
+                  // message is preserved, so retrying costs a single tap.
+                  if (_failure != null) ...[
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppTheme.errorRed.withValues(alpha: 0.10),
+                        borderRadius: AppRadius.mdAll,
+                        border: Border.all(
+                          color: AppTheme.errorRed.withValues(alpha: 0.35),
                         ),
-                ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(AppIcons.error,
+                                color: AppTheme.errorRed, size: 19),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _failure!.title,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _failure!.message,
+                                  style: const TextStyle(fontSize: 13, height: 1.35),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  // Submit Button
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: _isSubmitting ? null : _submit,
+                      child: _isSubmitting
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              _failure == null ? _submitLabel : 'Try again',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
               ),
-              const SizedBox(height: 8),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
