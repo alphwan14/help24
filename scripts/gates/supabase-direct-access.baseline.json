@@ -204,6 +204,9 @@
   "mobile-app/lib/services/category_schema_service.dart": {
     "table": 1
   },
+  "mobile-app/lib/services/chat_notification_actions.dart": {
+    "rest_url": 5
+  },
   "mobile-app/lib/services/chat_push_ingest.dart": {
     "rest_url": 3
   },

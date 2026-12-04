@@ -49,21 +49,33 @@ jobs:
       PGDATABASE: postgres
       PGUSER: help24_backup.taohzhnvaitrpxcyjflq
       PGSSLMODE: require
-      BACKUP_DIR: ${{ runner.temp }}/backup
 
     steps:
       - uses: actions/checkout@v4
+
+      # runner.temp is not available in job-level env, so the path is set here.
+      - name: Set backup directory
+        run: echo "BACKUP_DIR=$RUNNER_TEMP/backup" >> "$GITHUB_ENV"
 
       - name: Check secrets are configured
         env:
           HAS_PG: ${{ secrets.SUPABASE_BACKUP_PASSWORD != '' }}
           HAS_AGE: ${{ secrets.AGE_RECIPIENTS != '' }}
           HAS_R2: ${{ secrets.R2_ACCOUNT_ID != '' && secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' && vars.R2_BUCKET != '' }}
+          # Only their LENGTHS are checked and printed, never the values.
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           missing=()
           [[ "$HAS_PG" == true ]]  || missing+=("secret SUPABASE_BACKUP_PASSWORD")
           [[ "$HAS_AGE" == true ]] || missing+=("secret AGE_RECIPIENTS")
           [[ "$HAS_R2" == true ]]  || missing+=("secrets R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY and variable R2_BUCKET")
+          # R2 credentials have fixed lengths; a truncated paste fails here in
+          # seconds instead of after a full dump.
+          [[ ${#R2_ACCOUNT_ID} -eq 32 ]]        || missing+=("R2_ACCOUNT_ID is ${#R2_ACCOUNT_ID} characters, should be 32")
+          [[ ${#R2_ACCESS_KEY_ID} -eq 32 ]]     || missing+=("R2_ACCESS_KEY_ID is ${#R2_ACCESS_KEY_ID} characters, should be 32 (re-copy the Access Key ID)")
+          [[ ${#R2_SECRET_ACCESS_KEY} -eq 64 ]] || missing+=("R2_SECRET_ACCESS_KEY is ${#R2_SECRET_ACCESS_KEY} characters, should be 64 (re-copy the Secret Access Key)")
           if (( ${#missing[@]} )); then
             printf '::error::Not configured: %s\n' "${missing[@]}"
             echo "See docs/runbooks/database-backup-and-restore.md, section 'One-time setup'."

@@ -1,2 +1,6 @@
 # Shell scripts run in WSL; CRLF breaks bash.
 *.sh text eol=lf
+
+# The live schema baseline is compared BYTE FOR BYTE with pg_dump output.
+# Some function bodies were written on Windows and contain CRLF; never convert.
+supabase/schema/baseline.sql -text

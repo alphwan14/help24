@@ -29,22 +29,42 @@ SESSION_SETTINGS="SET TimeZone='UTC'; SET DateStyle='ISO, YMD'; SET IntervalStyl
 mkdir -p "$OUT"
 started=$(date +%s)
 
+# The Supabase pooler is several servers behind one name, and after a password
+# change some of them keep the old one for a while: the first real run saw one
+# connection accepted and the next refused, seconds apart, with the same
+# password. So every connection gets up to 4 attempts, 20 s apart. A password
+# that is really wrong still fails, about a minute later.
+retry() {
+  local attempt
+  for attempt in 1 2 3 4; do
+    "$@" && return 0
+    if [[ $attempt -lt 4 ]]; then
+      echo "Connection attempt $attempt failed; retrying in 20 s." >&2
+      sleep 20
+    fi
+  done
+  return 1
+}
+
 # 1. Hold a read-only REPEATABLE READ transaction open and export its snapshot.
 # stdbuf: psql's stdout is a pipe here, so without line buffering the snapshot
 # id could sit in a buffer while we wait for it.
-coproc SNAP { stdbuf -oL -eL psql -X -q -A -t -v ON_ERROR_STOP=1 2>&1; }
-printf '%s\nBEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSELECT pg_export_snapshot();\n' \
-  "$SESSION_SETTINGS" >&"${SNAP[1]}"
-IFS= read -r -t 120 snapshot <&"${SNAP[0]}" || { echo "::error::could not open the snapshot session"; exit 1; }
-if [[ ! "$snapshot" =~ ^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$ ]]; then
-  echo "::error::snapshot session failed: ${snapshot%%DETAIL*}"
-  exit 1
-fi
+open_snapshot() {
+  coproc SNAP { stdbuf -oL -eL psql -X -q -A -t -v ON_ERROR_STOP=1 2>&1; }
+  printf '%s\nBEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSELECT pg_export_snapshot();\n' \
+    "$SESSION_SETTINGS" >&"${SNAP[1]}"
+  IFS= read -r -t 120 snapshot <&"${SNAP[0]}" || snapshot=""
+  [[ "$snapshot" =~ ^[0-9A-Fa-f]+-[0-9A-Fa-f]+-[0-9]+$ ]] && return 0
+  echo "Snapshot session failed: ${snapshot%%DETAIL*}" >&2
+  wait "$SNAP_PID" 2>/dev/null || true
+  return 1
+}
+retry open_snapshot || { echo "::error::could not open the snapshot session"; exit 1; }
 
 # 2. Dump schema + data inside that snapshot.
 schema_args=()
 for s in "${SCHEMAS[@]}"; do schema_args+=(--schema="$s"); done
-pg_dump --format=custom --compress=9 --snapshot="$snapshot" \
+retry pg_dump --format=custom --compress=9 --snapshot="$snapshot" \
   "${schema_args[@]}" --file="$OUT/help24.dump"
 
 # 3. Fingerprint every table inside the same snapshot.
@@ -68,11 +88,17 @@ if [[ "$tables" -lt 50 ]]; then
 fi
 
 # 4. Role names (no passwords, no attributes beyond the name).
-psql -X -A -t -v ON_ERROR_STOP=1 \
+retry psql -X -A -t -v ON_ERROR_STOP=1 \
   -c "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY 1" > "$OUT/roles.txt"
 
+# 4b. Extensions and the schema each lives in. A schema-limited dump does not
+# include them, so the restore creates the ones stock PostgreSQL has first.
+retry psql -X -A -t -F ' ' -v ON_ERROR_STOP=1 \
+  -c "SELECT e.extname, n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname <> 'plpgsql' ORDER BY 1" \
+  > "$OUT/extensions.txt"
+
 # 5. Normalised schema dump for the drift check.
-"$HERE/schema-dump.sh" "$OUT/schema.sql"
+retry bash "$HERE/schema-dump.sh" "$OUT/schema.sql"
 
 finished=$(date +%s)
 {

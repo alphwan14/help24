@@ -59,17 +59,41 @@ DO $$ BEGIN
 END $$;
 SQL
 
-# Extensions Supabase keeps in its own `extensions` schema.
-psql "$DRILL_DB_URL" -X -q -v ON_ERROR_STOP=1 <<'SQL'
-CREATE SCHEMA IF NOT EXISTS extensions;
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;
-CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+# Extensions, in the schema production keeps each one in. A schema-limited
+# dump does not contain them. Production's list comes from extensions.txt;
+# platform-only ones (supabase_vault, pg_net, ...) do not exist in stock
+# PostgreSQL and are skipped by name. Help24's schemas do not use them.
+if [[ -s "$DIR/extensions.txt" ]]; then
+  exts="$(cat "$DIR/extensions.txt")"
+else
+  # Backups written before extensions.txt existed.
+  exts=$'uuid-ossp extensions\npgcrypto extensions\npg_trgm public'
+fi
+psql "$DRILL_DB_URL" -X -q -A -t -v ON_ERROR_STOP=1 -v exts="$exts" <<'SQL'
+SELECT stmt
+FROM (SELECT split_part(l, ' ', 1) AS ext, split_part(l, ' ', 2) AS sch
+      FROM unnest(string_to_array(:'exts', E'\n')) AS l WHERE l <> '') e
+JOIN pg_available_extensions a ON a.name = e.ext
+CROSS JOIN LATERAL (VALUES
+  (1, format('CREATE SCHEMA IF NOT EXISTS %I', e.sch)),
+  (2, format('CREATE EXTENSION IF NOT EXISTS %I WITH SCHEMA %I', e.ext, e.sch))) AS v(o, stmt)
+ORDER BY e.ext, v.o
+\gexec
+SELECT 'Platform-only extensions skipped: ' || string_agg(e.ext, ', ' ORDER BY e.ext)
+FROM (SELECT split_part(l, ' ', 1) AS ext
+      FROM unnest(string_to_array(:'exts', E'\n')) AS l WHERE l <> '') e
+WHERE NOT EXISTS (SELECT 1 FROM pg_available_extensions a WHERE a.name = e.ext)
+HAVING count(*) > 0;
 SQL
 
 # Restore. Any error fails the drill: a backup that restores "mostly" is not
 # a backup.
 set +e
-pg_restore --dbname="$DRILL_DB_URL" --no-password "$DIR/help24.dump" 2> "$DIR/restore.log"
+# Every entry except "CREATE SCHEMA public": a new database already has it.
+pg_restore --list "$DIR/help24.dump" \
+  | grep -v -E '^[0-9]+; [0-9]+ [0-9]+ SCHEMA - public ' > "$DIR/restore.list"
+pg_restore --dbname="$DRILL_DB_URL" --no-password --use-list="$DIR/restore.list" \
+  "$DIR/help24.dump" 2> "$DIR/restore.log"
 rc=$?
 set -e
 if [[ $rc -ne 0 ]]; then
