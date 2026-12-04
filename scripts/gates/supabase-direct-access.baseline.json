@@ -114,6 +114,9 @@
   "admin-dashboard/components/auth/GoogleButton.tsx": {
     "rest_url": 1
   },
+  "admin-dashboard/components/IdleSignOut.tsx": {
+    "supabase_auth": 1
+  },
   "admin-dashboard/lib/admin-identity.ts": {
     "table": 1
   },
@@ -165,7 +168,7 @@
     "table": 2
   },
   "admin-dashboard/middleware.ts": {
-    "supabase_auth": 2
+    "supabase_auth": 3
   },
   "mobile-app/lib/config/supabase_config.dart": {
     "table": 1
