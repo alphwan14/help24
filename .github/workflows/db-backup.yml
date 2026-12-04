@@ -75,8 +75,10 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y -q postgresql-client-17 age
+          sudo apt-get install -y -q postgresql-client-17
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          # Pinned age 1.4.0: the backup key is post-quantum, Ubuntu's age is too old.
+          bash scripts/db/install-age.sh
 
       - name: Dump production (read-only, one snapshot)
         env:

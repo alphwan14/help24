@@ -222,3 +222,7 @@ help24_website/
 
 # Chat-attachment migration reports (name message/chat id prefixes)
 scripts/storage/reports/
+
+# age private keys (database backup encryption) must never be committed
+*backup-key*.txt
+*.agekey

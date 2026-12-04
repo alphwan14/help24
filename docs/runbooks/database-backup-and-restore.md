@@ -48,6 +48,12 @@ age-keygen -o help24-backup-key.txt
 
 The command prints `Public key: age1...`.
 
+> **Done 2026-12-04.** age 1.4.0 made a **post-quantum** key:
+> - The public key starts `age1pq1` and is about 1,960 characters long.
+> - The private key line starts `AGE-SECRET-KEY-PQ-1`.
+> - Restoring needs age 1.3 or newer. `scripts/db/install-age.sh` installs 1.4.0.
+> - **This PC's Smart App Control blocks `age.exe`** (but not `age-keygen.exe`), so decryption here happens inside Docker. See "Get and decrypt a backup" below.
+
 - **Copy that public key**; it goes into GitHub in step 5. The public key is not secret.
 - **The file `help24-backup-key.txt` is the private key.** Store it in two places:
   - your password manager (as a secure note or attachment), and
@@ -65,9 +71,14 @@ The command prints `Public key: age1...`.
    - Name: `help24-db-backups`
    - Location: **Automatic**. Do not choose a jurisdiction; the upload script uses the standard endpoint.
 3. Open the bucket → **Settings → Object lifecycle rules → Add rule**, and add two rules:
-   - Prefix `daily/`: delete objects **35 days** after upload.
+   - Prefix `daily/`: delete objects **40 days** after upload.
    - Prefix `monthly/`: delete objects **400 days** after upload.
-4. *(Optional but recommended)* **Settings → Bucket lock rules**: prefix `daily/`, retention **7 days**. This means even a stolen upload token cannot delete last week's backups.
+4. **Settings → Bucket lock rules:** all objects, **35 days**. Even a stolen upload token cannot delete or overwrite a backup younger than 35 days. Daily expiry is 40 days, so expiry never collides with the lock.
+
+> **Done 2026-12-04, and verified with `wrangler r2 bucket lifecycle list` and `lock list`:**
+> - Lock "Daily backups": all objects, 35 days.
+> - Lifecycle rules: `expire-daily` (`daily/`, 40 days) and `expire-monthly` (`monthly/`, 400 days).
+> - Plus Cloudflare's default rule that aborts incomplete multipart uploads.
 
 ### 3. Create the R2 upload token
 
@@ -130,25 +141,30 @@ All three paths start the same way.
 
 ### Get and decrypt a backup
 
+On this PC, everything happens inside a throwaway Docker container. Windows blocks `age.exe` here, and the container needs no PostgreSQL tools on Windows either.
+
 1. Go to **Cloudflare → R2 → `help24-db-backups` → `daily/<year>/<month>/`** and download the newest `help24-<timestamp>.tar.age`.
-2. Put the private key from your password manager into a temporary file, `key.txt`, then:
+2. Copy the private key from your password manager into a new file `key.txt`. Copy **all** of it: the lines starting `#` and the line starting `AGE-SECRET-KEY-PQ-1`.
+3. From the repository root:
 
    ```powershell
-   age -d -i key.txt -o help24.tar help24-<timestamp>.tar.age
-   mkdir restore; tar -xf help24.tar -C restore
+   docker run -d --name help24-restore -e POSTGRES_PASSWORD=localonly postgres:17
+   docker cp scripts/db help24-restore:/scripts
+   docker cp help24-<timestamp>.tar.age help24-restore:/tmp/backup.tar.age
+   docker cp key.txt help24-restore:/tmp/key.txt
    Remove-Item key.txt
+   docker exec help24-restore bash -c "bash /scripts/install-age.sh && mkdir -p /restore && age -d -i /tmp/key.txt /tmp/backup.tar.age | tar -x -C /restore && rm /tmp/key.txt && ls /restore"
    ```
 
-`restore\` now holds `help24.dump`, `fingerprint.tsv`, `roles.txt`, `schema.sql` and `manifest.txt`. **This is real personal data. Delete it when you are done.**
+The last line should list `help24.dump  fingerprint.tsv  manifest.txt  roles.txt  schema.sql`. **This is real personal data. Remove the container when you are done (below).**
+
+On a computer where `age` runs normally, the plain way is `age -d -i key.txt -o help24.tar help24-<timestamp>.tar.age`, then `tar -xf help24.tar`.
 
 ### A. Restore into ordinary PostgreSQL (inspection, drills, rehearsing a move)
 
-This needs Docker only; no PostgreSQL tools on Windows. Run from the repository root:
+After "Get and decrypt", in the same container:
 
 ```powershell
-docker run -d --name help24-restore -e POSTGRES_PASSWORD=localonly postgres:17
-docker cp restore help24-restore:/restore
-docker cp scripts/db help24-restore:/scripts
 docker exec -e DRILL_URL=postgres://postgres:localonly@localhost:5432/postgres `
   help24-restore bash /scripts/restore-drill.sh /restore
 ```
@@ -165,7 +181,7 @@ When finished:
 
 ```powershell
 docker rm -f help24-restore
-Remove-Item -Recurse -Force restore, help24.tar
+Remove-Item help24-<timestamp>.tar.age
 ```
 
 > If Docker would start WSL while a release build is running in WSL, wait. See the WSL build notes; starting a new WSL client has killed builds before.
