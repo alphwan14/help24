@@ -29,10 +29,11 @@ const ROLE_LABELS: Record<AdminRole, string> = {
 };
 
 const RAIL_KEY = "help24-admin-rail";
-/** Hover intent: a pass across the rail on the way somewhere else opens
- *  nothing, and a brief slip off its edge closes nothing. */
-const OPEN_DELAY = 120;
-const CLOSE_DELAY = 320;
+/** How often a fold waiting on the alerts panel checks again. The rail
+ *  itself opens the moment the pointer arrives and folds the moment it
+ *  leaves: the owner asked for no delay either way (2026-12-04), after the
+ *  rail lingered for seconds, or stayed open, once a section was clicked. */
+const POPOVER_RECHECK = 150;
 const GROUPS = groupedNav();
 
 type Attention = Partial<Record<NavSectionId, { count: number; high: boolean }>>;
@@ -79,6 +80,9 @@ export default function Sidebar({
   const [peek, setPeek] = useState(false);
   const collapsed = !pinned && !peek;
   const hovered = useRef(false);
+  // Set by a click on a section: the rail has folded under a pointer that is
+  // still on it, and stays folded until that pointer leaves and comes back.
+  const suppressed = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const railRef = useRef<HTMLElement>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -115,28 +119,42 @@ export default function Sidebar({
     timer.current = null;
   };
 
-  function openSoon() {
+  /** Keyboard focus, not a clicked link: after a click the link keeps focus,
+   *  and treating that as "still in use" is what left the rail open. */
+  const keyboardFocusInside = () => !!railRef.current?.querySelector(":focus-visible");
+
+  function openNow() {
     hovered.current = true;
-    if (pinned || peek) return clearTimer();
     clearTimer();
-    timer.current = setTimeout(() => setPeek(true), OPEN_DELAY);
+    if (pinned || suppressed.current) return;
+    setPeek(true);
   }
 
-  function closeSoon() {
+  function closeNow() {
     hovered.current = false;
+    suppressed.current = false;
     if (pinned) return;
     clearTimer();
     const attempt = () => {
-      const focusInside = railRef.current?.contains(document.activeElement) ?? false;
-      if (hovered.current || focusInside) return;
-      // The alerts panel opens beside the rail: wait for it to close.
+      if (hovered.current || keyboardFocusInside()) return;
+      // The alerts panel opens beside the rail: fold once it has closed.
       if (document.querySelector("[data-rail-popover]")) {
-        timer.current = setTimeout(attempt, CLOSE_DELAY);
+        timer.current = setTimeout(attempt, POPOVER_RECHECK);
         return;
       }
       setPeek(false);
     };
-    timer.current = setTimeout(attempt, CLOSE_DELAY);
+    attempt();
+  }
+
+  /** A section clicked: fold now, as the page changes, not when the pointer
+   *  eventually leaves. */
+  function onRailClick(e: React.MouseEvent) {
+    if (pinned || !(e.target as Element).closest("a[href]")) return;
+    clearTimer();
+    suppressed.current = true;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setPeek(false);
   }
 
   useEffect(() => clearTimer, []);
@@ -144,6 +162,20 @@ export default function Sidebar({
   useEffect(() => {
     if (!hovered.current) setPeek(false);
   }, [pathname]);
+
+  // A press anywhere outside the open rail folds it (a touch screen laptop
+  // has no pointer to leave with).
+  useEffect(() => {
+    if (!peek || pinned) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (railRef.current?.contains(t) || (t as Element).closest?.("[data-rail-popover]")) return;
+      hovered.current = false;
+      setPeek(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [peek, pinned]);
 
   useEffect(() => setDrawerOpen(false), [pathname]);
 
@@ -174,22 +206,24 @@ export default function Sidebar({
           the full width when pinned. Peeking draws the rail over the page. */}
       <div
         className={[
-          "hidden lg:block lg:relative lg:h-screen lg:shrink-0 transition-[width] duration-200 ease-out",
+          "hidden lg:block lg:relative lg:h-screen lg:shrink-0 transition-[width] duration-[120ms] ease-out",
           pinned ? "lg:w-[244px]" : "lg:w-[68px]",
         ].join(" ")}
       >
       <nav
         ref={railRef}
         aria-label="Console"
-        onMouseEnter={openSoon}
-        onMouseLeave={closeSoon}
-        onFocus={openSoon}
+        onMouseEnter={openNow}
+        onMouseLeave={closeNow}
+        onClickCapture={onRailClick}
+        // Keyboard users open it by tabbing in; a mouse click's focus does not.
+        onFocus={(e) => (e.target as Element).matches(":focus-visible") && openNow()}
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) closeSoon();
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) closeNow();
         }}
         className={[
           "absolute inset-y-0 left-0 z-40 flex flex-col bg-page border-r border-gray-200",
-          "transition-[width,box-shadow] duration-200 ease-out",
+          "transition-[width,box-shadow] duration-[120ms] ease-out",
           collapsed ? "w-[68px]" : "w-[244px]",
           peek && !pinned ? "shadow-[8px_0_24px_-12px_rgba(0,0,0,0.18)]" : "",
         ].join(" ")}
