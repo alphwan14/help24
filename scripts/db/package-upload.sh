@@ -27,7 +27,7 @@ recipient_args=()
 for r in $AGE_RECIPIENTS; do recipient_args+=(-r "$r"); done
 
 # Only the files needed to restore and to audit the drill; never restore.log.
-tar -C "$DIR" -cf - help24.dump fingerprint.tsv roles.txt schema.sql manifest.txt \
+tar -C "$DIR" -cf - help24.dump fingerprint.tsv roles.txt extensions.txt schema.sql manifest.txt \
   | age "${recipient_args[@]}" -o "$work/$name"
 
 export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"

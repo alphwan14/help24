@@ -91,6 +91,12 @@ fi
 retry psql -X -A -t -v ON_ERROR_STOP=1 \
   -c "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' ORDER BY 1" > "$OUT/roles.txt"
 
+# 4b. Extensions and the schema each lives in. A schema-limited dump does not
+# include them, so the restore creates the ones stock PostgreSQL has first.
+retry psql -X -A -t -F ' ' -v ON_ERROR_STOP=1 \
+  -c "SELECT e.extname, n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname <> 'plpgsql' ORDER BY 1" \
+  > "$OUT/extensions.txt"
+
 # 5. Normalised schema dump for the drift check.
 retry bash "$HERE/schema-dump.sh" "$OUT/schema.sql"
 
