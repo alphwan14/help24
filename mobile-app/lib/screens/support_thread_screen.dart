@@ -196,9 +196,10 @@ class _SupportThreadScreenState extends State<SupportThreadScreen> with WidgetsB
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: c.surface,
+      showDragHandle: true,
       builder: (sheet) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+          padding: const EdgeInsets.only(bottom: AppSpace.sm),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

@@ -498,6 +498,23 @@ class MoneyLabel extends StatelessWidget {
 ///
 /// It is [AppColors.borderStrong] now, 3.30:1, the threshold for a non-text
 /// element that carries meaning.
+///
+/// ── Never put it inside a scroll view ───────────────────────────────────
+/// A modal sheet is dragged by its own gesture detector, which only wins a
+/// drag that no scroll view below the finger wants. A scroll view whose
+/// content overflows claims EVERY vertical drag that starts inside it, so a
+/// handle placed inside one draws the affordance and does nothing: the report
+/// sheet, the restriction explainer and the apply sheet all shipped like that
+/// and could only be closed with Back. Put the handle (and ideally the title)
+/// in a fixed header above the scrolling part:
+///
+///     Column(mainAxisSize: MainAxisSize.min, children: [
+///       const SheetHandle(),
+///       Flexible(child: SingleChildScrollView(...)),
+///     ])
+///
+/// `test/sheet_drag_dismiss_test.dart` drags those sheets closed on a small
+/// screen, where the content overflows.
 class SheetHandle extends StatelessWidget {
   const SheetHandle({
     super.key,

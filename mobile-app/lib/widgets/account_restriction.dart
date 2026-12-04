@@ -54,45 +54,59 @@ class RestrictionExplainerSheet extends StatelessWidget {
       shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheetTop),
       child: SafeArea(
         top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SheetHandle(),
-              Icon(AppIcons.securityAlert, size: 32, color: severe ? c.criticalText : c.cautionText),
-              const SizedBox(height: AppSpace.md),
-              Text(r?.kind.title ?? 'Account restricted', style: AppTypeScale.headingM.copyWith(color: c.contentPrimary)),
-              const SizedBox(height: AppSpace.xs),
-              Text(
-                r == null ? "Your account can't do this right now." : r.kind.effect,
-                style: AppTypeScale.bodyM.copyWith(color: c.contentSecondary),
-              ),
-              if (r != null) ...[
-                const SizedBox(height: AppSpace.lg),
-                RestrictionFacts(restriction: r),
-              ],
-              const SizedBox(height: AppSpace.xl),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () {
-                    final navigator = Navigator.of(context);
-                    navigator.pop();
-                    navigator.push(MaterialPageRoute(builder: (_) => const AccountStatusScreen()));
-                  },
-                  child: const Text('View account status'),
-                ),
-              ),
-              const SizedBox(height: AppSpace.sm),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
-              ),
-            ],
-          ),
+        // The handle sits ABOVE the scroll view: one that overflows (a long
+        // reason on a small phone) claims every drag that starts in it, and a
+        // handle inside it could not move the sheet. See [SheetHandle].
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SheetHandle(),
+            Flexible(
+              child: _body(context, c, r, severe),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, AppColors c, AccountRestriction? r, bool severe) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.xl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(AppIcons.securityAlert, size: 32, color: severe ? c.criticalText : c.cautionText),
+          const SizedBox(height: AppSpace.md),
+          Text(r?.kind.title ?? 'Account restricted', style: AppTypeScale.headingM.copyWith(color: c.contentPrimary)),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            r == null ? "Your account can't do this right now." : r.kind.effect,
+            style: AppTypeScale.bodyM.copyWith(color: c.contentSecondary),
+          ),
+          if (r != null) ...[
+            const SizedBox(height: AppSpace.lg),
+            RestrictionFacts(restriction: r),
+          ],
+          const SizedBox(height: AppSpace.xl),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () {
+                final navigator = Navigator.of(context);
+                navigator.pop();
+                navigator.push(MaterialPageRoute(builder: (_) => const AccountStatusScreen()));
+              },
+              child: const Text('View account status'),
+            ),
+          ),
+          const SizedBox(height: AppSpace.sm),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+          ),
+        ],
       ),
     );
   }

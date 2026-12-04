@@ -59,6 +59,7 @@ class _SignInMethodsScreenState extends State<SignInMethodsScreen> {
     final added = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (_) => ChangeNotifierProvider.value(
         value: auth,
         child: _AddPasswordSheet(initialEmail: AuthService.currentFirebaseUser?.email ?? ''),
@@ -71,6 +72,7 @@ class _SignInMethodsScreenState extends State<SignInMethodsScreen> {
     final added = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (_) => ChangeNotifierProvider.value(value: auth, child: const _AddPhoneSheet()),
     );
     if (added == true) _showDone('Phone number');
@@ -333,7 +335,8 @@ class _SheetFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+      // No top padding: `showDragHandle` already reserves the handle's 48 px.
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

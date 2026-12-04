@@ -294,6 +294,10 @@ class AppTheme {
             top: Radius.circular(AppRadius.lg),
           ),
         ),
+        // Sheets opened with `showDragHandle: true` draw Flutter's own handle.
+        // Same pill as [SheetHandle], so the two kinds cannot be told apart.
+        dragHandleColor: c.borderStrong,
+        dragHandleSize: const Size(40, 4),
       ),
 
       dialogTheme: DialogThemeData(

@@ -249,20 +249,42 @@ class _ReportSheetState extends State<ReportSheet> {
 
   Widget _form(AppColors c) {
     final sending = _phase == _Phase.sending;
+    // The handle and title sit ABOVE the scroll view. This form is taller than
+    // the sheet on most phones, and a scroll view that overflows claims every
+    // vertical drag that starts in it: with the handle inside, the sheet could
+    // not be dragged away at all, only closed with Back. See [SheetHandle].
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SheetHandle(),
+              Text('Report', style: AppTypeScale.headingM.copyWith(color: c.contentPrimary)),
+              const SizedBox(height: AppSpace.xs),
+              Text(
+                'Tell us what went wrong. Reports are reviewed by the Help24 team.',
+                style: AppTypeScale.bodyS.copyWith(color: c.contentSecondary),
+              ),
+            ],
+          ),
+        ),
+        Flexible(child: _formBody(c, sending)),
+      ],
+    );
+  }
+
+  Widget _formBody(AppColors c, bool sending) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.lg),
+      padding: const EdgeInsets.fromLTRB(AppSpace.xl, AppSpace.sm, AppSpace.xl, AppSpace.lg),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SheetHandle(),
-          Text('Report', style: AppTypeScale.headingM.copyWith(color: c.contentPrimary)),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            'Tell us what went wrong. Reports are reviewed by the Help24 team.',
-            style: AppTypeScale.bodyS.copyWith(color: c.contentSecondary),
-          ),
-          const SizedBox(height: AppSpace.sm),
           Text(
             widget.target.description,
             maxLines: 2,
