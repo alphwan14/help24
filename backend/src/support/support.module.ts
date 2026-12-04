@@ -9,8 +9,9 @@ import { SupportStorageService } from './support-storage.service';
 import { SupportService } from './support.service';
 
 /**
- * The support Inbox (migration 138): support@, info@ and security@ mail in
- * through the Cloudflare Email Worker, members' messages from the app
+ * The support Inbox (migration 138): support@, info@, security@ and
+ * dataprotection@ mail in through the Cloudflare Email Worker, members'
+ * messages from the app
  * (Message Help24, migration 142), staff answers out by email through Resend
  * or into the app with a notification (NotificationsModule). Imports
  * AdminAuthModule for the guard only; reads and writes through the global

@@ -709,7 +709,7 @@ export class AdminAlertsService {
         id: c.id,
         label: c.subject,
         detail: [
-          c.label === 'security' ? 'security@' : null,
+          c.label === 'security' ? 'security@' : c.label === 'dataprotection' ? 'dataprotection@' : null,
           c.contact_name || c.contact_email,
           `waiting ${ageOf(c.last_message_at, now)}`,
         ].filter(Boolean).join(' · '),

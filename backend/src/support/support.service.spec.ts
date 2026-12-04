@@ -237,6 +237,14 @@ describe('SupportService — mail in', () => {
     expect(tables.support_conversations[0].label).toBe('security');
   });
 
+  it('dataprotection@ is its own inbox, even when support@ or info@ is copied in; security@ still wins', async () => {
+    const { service, tables } = setup();
+    await service.ingest(email({ to: ['dataprotection@help24.co.ke', 'support@help24.co.ke', 'info@help24.co.ke'], subject: 'Please delete my data' }));
+    expect(tables.support_conversations[0].label).toBe('dataprotection');
+    await service.ingest(email({ to: ['dataprotection@help24.co.ke', 'security@help24.co.ke'], subject: 'Was my data exposed?' }));
+    expect(tables.support_conversations[1].label).toBe('security');
+  });
+
   it('auto-replies and our own domain are ignored, so replies never loop', async () => {
     const { service, tables } = setup();
     expect((await service.ingest(email({ automated: true }))).result).toBe('ignored');
@@ -322,6 +330,14 @@ describe('SupportService — the Inbox', () => {
     expect(sent[0].text).toMatch(/\n\nHelp24 Security\n/);
   });
 
+  it('staff can write first from dataprotection@: sent as Help24 Data Protection, and the thread lives under Data protection', async () => {
+    const { service, tables, sent } = setup();
+    await service.start(ADMIN, { email: 'mary.wanjiku@example.com', subject: 'Your data request', body: 'We have your request.', from: 'dataprotection' });
+    expect(tables.support_conversations[0].label).toBe('dataprotection');
+    expect(sent[0]).toMatchObject({ from: 'Help24 Data Protection <dataprotection@help24.co.ke>', replyTo: 'dataprotection@help24.co.ke' });
+    expect(sent[0].text).toMatch(/\n\nHelp24 Data Protection\n/);
+  });
+
   it('the list counts each status and previews the last message a member could see, never a note', async () => {
     const { service, tables } = setup();
     await service.ingest(email());
@@ -353,13 +369,44 @@ describe('SupportService — the Inbox', () => {
     const every = await service.list({});
     expect(every.conversations.map((c) => c.label).sort()).toEqual(['general', 'support']);
     expect(every.counts.open).toBe(2);
-    expect(every.open_by_label).toEqual({ support: 1, general: 1, security: 1 });
+    expect(every.open_by_label).toEqual({ support: 1, general: 1, security: 1, dataprotection: 0 });
 
     const security = await service.list({ label: 'security' });
     expect(security.conversations.map((c) => c.subject)).toEqual(['Strange sign-in']);
     expect(security.counts.open).toBe(1);
 
     expect((await service.list({ label: 'bogus' })).conversations).toHaveLength(2); // unknown label = the support view
+  });
+
+  it('dataprotection@ mail is answered from dataprotection@ as Help24 Data Protection', async () => {
+    const { service, tables, sent } = setup();
+    await service.ingest(email({ to: ['dataprotection@help24.co.ke'], subject: 'Access request' }));
+    const c = tables.support_conversations[0];
+    await service.reply(c.id, ADMIN, 'We have your request and will answer within the time the law allows.');
+    expect(sent[0]).toMatchObject({ from: 'Help24 Data Protection <dataprotection@help24.co.ke>', replyTo: 'dataprotection@help24.co.ke' });
+    expect(sent[0].text).toMatch(/the law allows\.\n\nHelp24 Data Protection\n/);
+    expect(sent[0].html).toContain('Help24 Data Protection');
+    expect(sent[0].text).not.toContain('Help24 Support');
+  });
+
+  it('dataprotection@ mail never mixes into the support view or the Security view: it is listed and counted only on its own', async () => {
+    const { service } = setup();
+    await service.ingest(email());
+    await service.ingest(email({ to: ['info@help24.co.ke'], subject: 'Partnership' }));
+    await service.ingest(email({ to: ['security@help24.co.ke'], subject: 'Strange sign-in' }));
+    await service.ingest(email({ to: ['dataprotection@help24.co.ke'], subject: 'Please correct my name' }));
+
+    const every = await service.list({});
+    expect(every.conversations.map((c) => c.label).sort()).toEqual(['general', 'support']);
+    expect(every.counts.open).toBe(2);
+    expect(every.open_by_label).toEqual({ support: 1, general: 1, security: 1, dataprotection: 1 });
+
+    const dp = await service.list({ label: 'dataprotection' });
+    expect(dp.conversations.map((c) => c.subject)).toEqual(['Please correct my name']);
+    expect(dp.counts.open).toBe(1);
+
+    const security = await service.list({ label: 'security' });
+    expect(security.conversations.map((c) => c.subject)).toEqual(['Strange sign-in']);
   });
 
   it('a conversation shows its messages with who wrote them, and the member behind the address', async () => {

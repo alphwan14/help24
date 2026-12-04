@@ -79,6 +79,11 @@ Cloudflare → help24.co.ke → Email → Email Routing → Routing rules:
 Leave `security@` as it is (it forwards to the team inbox). The Worker files
 info@ under **General** and everything else under **Support**.
 
+Later rules, same action (Send to a Worker → `help24-mail`), no Worker change
+needed: `security@help24.co.ke` (filed under **Security**, migration 140) and
+`dataprotection@help24.co.ke` (filed under **Data protection**, migration 147;
+add the rule only after 147 and the backend that knows it are live).
+
 ## 4. Check
 
 Send an email from a personal address to support@help24.co.ke. Within a

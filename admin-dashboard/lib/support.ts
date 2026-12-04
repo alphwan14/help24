@@ -7,7 +7,7 @@ import { adminRequest } from "./api";
  */
 
 export type ConversationStatus = "open" | "waiting" | "closed";
-export type InboxLabel = "support" | "general" | "security";
+export type InboxLabel = "support" | "general" | "security" | "dataprotection";
 
 export type Conversation = {
   id: string;

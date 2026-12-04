@@ -45,12 +45,29 @@ describe('support rules', () => {
     expect(labelFor(['support@help24.co.ke', 'security@help24.co.ke'])).toBe('security');
   });
 
+  it('dataprotection@ is Data protection, after security@ and before support@ and info@', () => {
+    expect(labelFor(['DataProtection@help24.co.ke'])).toBe('dataprotection');
+    expect(labelFor(['dataprotection+x@help24.co.ke'])).toBe('dataprotection');
+    expect(labelFor(['support@help24.co.ke', 'dataprotection@help24.co.ke'])).toBe('dataprotection');
+    expect(labelFor(['info@help24.co.ke', 'dataprotection@help24.co.ke'])).toBe('dataprotection');
+    expect(labelFor(['dataprotection@help24.co.ke', 'security@help24.co.ke'])).toBe('security');
+  });
+
   it('security@ is answered as Help24 Security; everything else as Help24 Support', () => {
     expect(identityFor('security')).toEqual({ from: 'Help24 Security <security@help24.co.ke>', address: 'security@help24.co.ke', signature: 'Help24 Security' });
     expect(identityFor('general')).toEqual(identityFor('support'));
     expect(identityFor('support').from).toBe('Help24 Support <support@help24.co.ke>');
     expect(replyText('Hi.', 'Help24 Security')).toBe('Hi.\n\nHelp24 Security\nhelp24.co.ke');
     expect(replyText('Hi.')).toBe('Hi.\n\nHelp24 Support\nhelp24.co.ke');
+  });
+
+  it('dataprotection@ is answered as Help24 Data Protection', () => {
+    expect(identityFor('dataprotection')).toEqual({
+      from: 'Help24 Data Protection <dataprotection@help24.co.ke>',
+      address: 'dataprotection@help24.co.ke',
+      signature: 'Help24 Data Protection',
+    });
+    expect(replyText('Hi.', 'Help24 Data Protection')).toBe('Hi.\n\nHelp24 Data Protection\nhelp24.co.ke');
   });
 
   it('a reply keeps only the new text: Gmail, Outlook, "Original Message" and > quotes are cut', () => {
@@ -131,5 +148,12 @@ describe('support rules', () => {
   it('a security reply says so in its header', () => {
     expect(replyHtml('Hi', 'Help24 Security')).toContain('>Security</span>');
     expect(replyHtml('Hi')).toContain('>Support</span>');
+  });
+
+  it('a data protection reply says so in its header', () => {
+    const html = replyHtml('Hi', 'Help24 Data Protection');
+    expect(html).toContain('>Data protection</span>');
+    expect(html).toContain('Help24 Data Protection');
+    expect(html).not.toContain('>Support</span>');
   });
 });

@@ -7,8 +7,8 @@ export class ListConversationsQueryDto {
   status?: 'open' | 'waiting' | 'closed';
 
   @IsOptional()
-  @IsIn(['support', 'general', 'security'])
-  label?: 'support' | 'general' | 'security';
+  @IsIn(['support', 'general', 'security', 'dataprotection'])
+  label?: 'support' | 'general' | 'security' | 'dataprotection';
 }
 
 /** A reply or an internal note. Trimmed and checked again in the service. */
@@ -38,12 +38,13 @@ export class StartConversationDto {
   body: string;
 
   /**
-   * Which inbox it comes from: support@ as Help24 Support (default) or
-   * security@ as Help24 Security. The member's reply comes back to the same one.
+   * Which inbox it comes from: support@ as Help24 Support (default),
+   * security@ as Help24 Security, or dataprotection@ as Help24 Data Protection.
+   * The member's reply comes back to the same one.
    */
   @IsOptional()
-  @IsIn(['support', 'security'])
-  from?: 'support' | 'security';
+  @IsIn(['support', 'security', 'dataprotection'])
+  from?: 'support' | 'security' | 'dataprotection';
 }
 
 /**

@@ -51,14 +51,19 @@ export function replySubject(subject: string, ref: string): string {
   return `Re: ${threadSubject(subject)} [${ref}]`;
 }
 
-export type InboxLabel = 'support' | 'general' | 'security';
-export const INBOX_LABELS: readonly InboxLabel[] = ['support', 'general', 'security'];
+export type InboxLabel = 'support' | 'general' | 'security' | 'dataprotection';
+export const INBOX_LABELS: readonly InboxLabel[] = ['support', 'general', 'security', 'dataprotection'];
+/** Inboxes listed only on their own, never in "Every inbox". */
+export const SEPARATE_INBOXES: readonly InboxLabel[] = ['security', 'dataprotection'];
 
 /**
- * Which inbox an email was sent to. security@ is Security (kept apart from the
- * rest, even when support@ is copied in); info@ is General; support@ and
- * anything else at help24.co.ke is Support. Null when no help24.co.ke address
- * is among the recipients (the worker should not have sent it).
+ * Which inbox an email was sent to. When several of our addresses are among
+ * the recipients, the first match wins, in this order: security@ is Security,
+ * then dataprotection@ is Data protection (both kept apart from the rest, even
+ * when support@ is copied in), then support@ is Support, then info@ is
+ * General. Anything else at help24.co.ke is Support. Null when no
+ * help24.co.ke address is among the recipients (the worker should not have
+ * sent it).
  */
 export function labelFor(recipients: string[]): InboxLabel | null {
   const ours = recipients
@@ -67,6 +72,7 @@ export function labelFor(recipients: string[]): InboxLabel | null {
   if (ours.length === 0) return null;
   const local = (a: string) => a.split('@')[0].split('+')[0];
   if (ours.some((a) => local(a) === 'security')) return 'security';
+  if (ours.some((a) => local(a) === 'dataprotection')) return 'dataprotection';
   if (ours.some((a) => local(a) === 'support')) return 'support';
   if (ours.some((a) => local(a) === 'info')) return 'general';
   return 'support';
@@ -226,14 +232,28 @@ const SECURITY_IDENTITY: InboxIdentity = {
   address: 'security@help24.co.ke',
   signature: 'Help24 Security',
 };
+const DATA_PROTECTION_IDENTITY: InboxIdentity = {
+  from: 'Help24 Data Protection <dataprotection@help24.co.ke>',
+  address: 'dataprotection@help24.co.ke',
+  signature: 'Help24 Data Protection',
+};
 
 /**
- * Security mail is answered from security@, so the conversation stays there;
- * support@ and info@ mail is answered from support@ as Help24 Support.
+ * Security mail is answered from security@ and data protection requests from
+ * dataprotection@, so each conversation stays on its address; support@ and
+ * info@ mail is answered from support@ as Help24 Support.
  */
 export function identityFor(label: InboxLabel): InboxIdentity {
-  return label === 'security' ? SECURITY_IDENTITY : SUPPORT_IDENTITY;
+  if (label === 'security') return SECURITY_IDENTITY;
+  if (label === 'dataprotection') return DATA_PROTECTION_IDENTITY;
+  return SUPPORT_IDENTITY;
 }
+
+/** The small heading over a reply email, by who signs it. */
+const EYEBROWS: Record<string, string> = {
+  [SECURITY_IDENTITY.signature]: 'Security',
+  [DATA_PROTECTION_IDENTITY.signature]: 'Data protection',
+};
 
 /** Plain text of a staff reply email. */
 export function replyText(body: string, signature: string = SIGNATURE): string {
@@ -247,11 +267,10 @@ export function replyText(body: string, signature: string = SIGNATURE): string {
  * tracking; the only image is the logo, with alt text.
  */
 export function replyHtml(body: string, signatureName: string = SIGNATURE): string {
-  const security = signatureName === SECURITY_IDENTITY.signature;
   return emailPage({
     title: signatureName,
     preheader: body.trim().split(/\n/)[0].slice(0, 120),
-    eyebrow: security ? 'Security' : 'Support',
+    eyebrow: EYEBROWS[signatureName] ?? 'Support',
     body: paragraphs(body) + signature(signatureName),
     footer: 'Reply to this email to continue the conversation. Your reply reaches the Help24 team.',
   });

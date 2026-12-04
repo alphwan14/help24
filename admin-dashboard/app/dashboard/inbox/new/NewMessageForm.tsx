@@ -3,16 +3,13 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { startSupportConversation } from "@/lib/support-actions";
-import { INBOXES } from "@/lib/support-inboxes";
-
-export type StartFrom = "support" | "security";
-
-const FROM_OPTIONS: StartFrom[] = ["support", "security"];
+import { INBOXES, START_FROM as FROM_OPTIONS, type StartFrom } from "@/lib/support-inboxes";
 
 /**
  * A new conversation, started by Help24, by email from the inbox the admin
- * chooses: support@ as Help24 Support, or security@ as Help24 Security. The
- * member's reply comes back to that inbox, and the thread keeps its sender.
+ * chooses: support@ as Help24 Support, security@ as Help24 Security, or
+ * dataprotection@ as Help24 Data Protection. The member's reply comes back to
+ * that inbox, and the thread keeps its sender.
  */
 export default function NewMessageForm({ initialEmail, initialFrom }: { initialEmail: string; initialFrom: StartFrom }) {
   const router = useRouter();

@@ -874,6 +874,45 @@ try {
     check("a message started as Help24 Security is sent from security@ and filed under Security",
       started.from === "Help24 Security <security@help24.co.ke>" && startedConv.label === "security", `${started.from} / ${startedConv.label}`);
 
+    // dataprotection@ is its own inbox too: never in the support view or the Security view, answered as Help24 Data Protection.
+    const dp = fake.support.inbound({ from: DAVE, name: "Dave Kamau", to: "dataprotection@help24.co.ke", subject: "Please delete my data", text: "I would like my account data deleted." });
+    await goto(`${APP}/dashboard/inbox`);
+    await waitFor(`!!document.querySelector('[data-testid="inbox-status-filters"]') && !!document.querySelector('[data-testid="dataprotection-open"]')`, "inbox with data protection count", 15000);
+    check("dataprotection@ mail stays out of the support view, which shows a Data protection count instead",
+      !(await evaluate(bodyHas("Please delete my data"))) && (await evaluate(`document.querySelector('[data-testid="dataprotection-open"]').textContent === "1"`)));
+    await goto(`${APP}/dashboard/inbox?label=security`);
+    await waitFor(bodyHas("Odd reset email"), "security inbox again", 15000);
+    check("dataprotection@ mail stays out of the Security view", !(await evaluate(bodyHas("Please delete my data"))));
+    await goto(`${APP}/dashboard/inbox?label=dataprotection`);
+    await waitFor(bodyHas("Please delete my data"), "data protection inbox", 15000);
+    check("the Data protection view lists it on its own",
+      !(await evaluate(bodyHas("About your verification"))) && !(await evaluate(bodyHas("Odd reset email"))));
+    await goto(`${APP}/dashboard/inbox/${dp.id}`);
+    await waitFor(`!!document.querySelector('[data-testid="composer"]') && ${bodyHas("from dataprotection@help24.co.ke, signed Help24 Data Protection")}`, "data protection thread", 15000);
+    check("the conversation says it is in Data protection (dataprotection@)", await evaluate(bodyHas("Data protection (dataprotection@)")));
+    await fill("#composer-text", "We have your request and will confirm once your data is deleted.");
+    await clickText("Send reply");
+    await waitFor(`${bodyHas("Waiting on member")} && ${bodyHas("Emailed")}`, "data protection reply sent", 15000);
+    const dpOut = fake.support.mailOut.at(-1);
+    check("a data protection reply is emailed from dataprotection@, signed Help24 Data Protection",
+      dpOut.from === "Help24 Data Protection <dataprotection@help24.co.ke>" && dpOut.text.endsWith("Help24 Data Protection\nhelp24.co.ke"), dpOut.from);
+
+    // Writing first from the Data protection view starts it as Help24 Data Protection.
+    await goto(`${APP}/dashboard/inbox?label=dataprotection`);
+    await waitFor(`!!document.querySelector('[data-testid="dataprotection-new"]')`, "data protection new link", 15000);
+    await click('[data-testid="dataprotection-new"]');
+    await waitFor(`!!document.querySelector('input[name="new-from"][value="dataprotection"]')?.checked && ${bodyHas("Sent from dataprotection@help24.co.ke, signed Help24 Data Protection")}`, "new message as data protection", 15000);
+    check("New message from the Data protection view starts as Help24 Data Protection", true);
+    await fill("#new-email", DAVE);
+    await fill("#new-subject", "Your data request");
+    await fill("#new-body", "Your account data has been deleted.");
+    await clickText("Send");
+    await waitFor(`location.pathname.startsWith("/dashboard/inbox/") && ${bodyHas("Your data request")} && ${bodyHas("Emailed")}`, "data protection conversation started", 15000);
+    const dpStarted = fake.support.mailOut.at(-1);
+    const dpStartedConv = fake.support.conversations.at(-1);
+    check("a message started as Help24 Data Protection is sent from dataprotection@ and filed under Data protection",
+      dpStarted.from === "Help24 Data Protection <dataprotection@help24.co.ke>" && dpStartedConv.label === "dataprotection", `${dpStarted.from} / ${dpStartedConv.label}`);
+
     // Message Help24: a member writes from the app; the answer goes back to the app, not by email.
     const app = fake.support.fromApp({
       email: DAVE, name: "Dave Kamau", text: "How do I change my phone number?",
