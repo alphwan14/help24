@@ -49,10 +49,13 @@ jobs:
       PGDATABASE: postgres
       PGUSER: help24_backup.taohzhnvaitrpxcyjflq
       PGSSLMODE: require
-      BACKUP_DIR: ${{ runner.temp }}/backup
 
     steps:
       - uses: actions/checkout@v4
+
+      # runner.temp is not available in job-level env, so the path is set here.
+      - name: Set backup directory
+        run: echo "BACKUP_DIR=$RUNNER_TEMP/backup" >> "$GITHUB_ENV"
 
       - name: Check secrets are configured
         env:
