@@ -4,7 +4,9 @@ Status: **phase 1 LIVE (2026-11-10).** Backend, dashboard and Worker deployed;
 support@, info@ and security@ route to the Worker; DMARC `p=none`; copies go to
 the owner's two inboxes (FORWARD_TO is a list); round trip tested from Yahoo and
 Gmail. security@ is its own inbox since 2026-11-11 (migration 140): listed only
-under Security, answered from security@ as "Help24 Security". Admins are told
+under Security, answered from security@ as "Help24 Security". dataprotection@
+gets the same treatment (migration 147, built 2026-12-04, NOT live yet: see
+"dataprotection@" below). Admins are told
 about waiting mail by email: see [admin-alert-emails.md](admin-alert-emails.md).
 Owner decisions 2026-11-10:
 build the Inbox with email first; replies are signed "Help24 Support"; info@
@@ -21,8 +23,11 @@ between a member and Help24 lives, whatever channel it came in on.
 | `support@help24.co.ke` | Help, problems, account questions; the address the app and website already show | Inbox, **Support** |
 | `info@help24.co.ke` | General enquiries | Inbox, **General** |
 | `security@help24.co.ke` | Sender of auth emails (Supabase); replies to them and security reports | Inbox, **Security** (its own view, never in "Every inbox") |
+| `dataprotection@help24.co.ke` | Kenya Data Protection Act requests: access, correction, deletion (asked for by the company's advocate) | Inbox, **Data protection** (its own view, never in "Every inbox") |
 
-Members always see **"Help24 Support"** (security@ mail: **"Help24 Security"**). Which admin wrote a reply is recorded
+Members always see **"Help24 Support"** (security@ mail: **"Help24 Security"**; dataprotection@ mail: **"Help24 Data Protection"**).
+When several of our addresses are on one email, the first match wins: security@,
+then dataprotection@, then support@, then info@. Which admin wrote a reply is recorded
 for the team only. Internal notes are never sent.
 
 ## How mail flows
@@ -140,6 +145,28 @@ Also on 2026-11-11: the Inbox opens on **All** (answered conversations stay in
 sight, marked "Waiting on member"; nothing is ever deleted), and **New message**
 asks who it comes from (Help24 Support from support@, or Help24 Security from
 security@); the thread keeps that sender.
+
+## dataprotection@ (built 2026-12-04, not live)
+
+Owner decisions: its own **Data protection** view next to Security, never in
+"Every inbox"; answered from dataprotection@help24.co.ke signed "Help24 Data
+Protection"; New message can start from it too. Built exactly like security@:
+label `dataprotection` (migration 147 widens the CHECK), `labelFor` /
+`identityFor` in `backend/src/support/support-rules.ts`, the alert detail names
+dataprotection@. The privacy policy, website and app text are the advocate's,
+not part of this change. The Worker needs no change: it passes the envelope
+address through and the backend files it.
+
+Rollout, in order (each production step approved separately):
+
+1. Apply migration 147 (before the backend, or its inserts are refused).
+2. Deploy the backend (Render, on merge to main).
+3. Deploy the dashboard (`vercel --prod` from admin-dashboard/).
+4. Cloudflare Email Routing: `dataprotection@help24.co.ke` → Send to a Worker →
+   `help24-mail`.
+5. Check: email dataprotection@ from a personal address; it shows only under
+   Data protection; the reply arrives from "Help24 Data Protection
+   <dataprotection@help24.co.ke>".
 
 ## Next phases (not built)
 

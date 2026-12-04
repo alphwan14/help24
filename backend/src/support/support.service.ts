@@ -9,6 +9,7 @@ import {
   INBOX_LABELS,
   InboundEmail,
   InboxLabel,
+  SEPARATE_INBOXES,
   THREAD_WINDOW_DAYS,
   identityFor,
   inboundBody,
@@ -227,8 +228,8 @@ export class SupportService {
 
   /**
    * Conversations, newest activity first, with counts per status. Without a
-   * label this is support@ and info@ together; security@ mail is only ever
-   * listed on its own, so it never mixes with member support.
+   * label this is support@ and info@ together; security@ and dataprotection@
+   * mail is only ever listed on its own, so it never mixes with member support.
    */
   async list(filter: { status?: string; label?: string }) {
     const status = STATUSES.includes(filter.status as ConversationStatus) ? (filter.status as ConversationStatus) : null;
@@ -236,7 +237,7 @@ export class SupportService {
     // PostgREST builders differ per call site; this only narrows by label.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const scoped = <Q extends { eq: any; neq: any }>(query: Q): Q =>
-      label ? query.eq('label', label) : query.neq('label', 'security');
+      label ? query.eq('label', label) : SEPARATE_INBOXES.reduce((q2, l) => q2.neq('label', l), query);
 
     let q = scoped(this.db.from('support_conversations').select(CONVERSATION_COLUMNS)
       .order('last_message_at', { ascending: false }).limit(200));
@@ -257,7 +258,7 @@ export class SupportService {
     }
 
     const counts: Record<ConversationStatus, number> = { open: 0, waiting: 0, closed: 0 };
-    const openByLabel: Record<InboxLabel, number> = { support: 0, general: 0, security: 0 };
+    const openByLabel: Record<InboxLabel, number> = { support: 0, general: 0, security: 0, dataprotection: 0 };
     await Promise.all([
       ...STATUSES.map(async (s) => {
         const { count } = await scoped(this.db.from('support_conversations').select('id', { count: 'exact', head: true }).eq('status', s));
@@ -601,8 +602,9 @@ export class SupportService {
 
   /**
    * Write to someone first, by email, from the inbox the admin chose: support@
-   * as Help24 Support (default) or security@ as Help24 Security. The thread
-   * belongs to that inbox, so the reply and every later message stay there.
+   * as Help24 Support (default), security@ as Help24 Security, or
+   * dataprotection@ as Help24 Data Protection. The thread belongs to that
+   * inbox, so the reply and every later message stay there.
    */
   async start(admin: AdminContext, input: { email: string; subject: string; body: string; from?: string }) {
     const email = input.email.trim().toLowerCase();
@@ -612,7 +614,7 @@ export class SupportService {
     const subject = threadSubject(input.subject);
     cleanBody(input.body);
     const conversation = await this.createConversation({
-      label: input.from === 'security' ? 'security' : 'support',
+      label: input.from === 'security' || input.from === 'dataprotection' ? input.from : 'support',
       subject,
       contactEmail: email,
       contactName: null,

@@ -5,6 +5,16 @@
 // never emailed.
 import { randomUUID } from "node:crypto";
 
+/** Who answers each inbox, as the backend's identityFor (support-rules.ts). */
+const IDENTITIES = {
+  support: { address: "support@help24.co.ke", signature: "Help24 Support" },
+  general: { address: "support@help24.co.ke", signature: "Help24 Support" },
+  security: { address: "security@help24.co.ke", signature: "Help24 Security" },
+  dataprotection: { address: "dataprotection@help24.co.ke", signature: "Help24 Data Protection" },
+};
+/** Inboxes listed only on their own, never in "Every inbox". */
+const SEPARATE = ["security", "dataprotection"];
+
 export function createFakeSupport({ personByEmail }) {
   const conversations = [];
   const messages = [];
@@ -39,12 +49,12 @@ export function createFakeSupport({ personByEmail }) {
     } else {
       m.delivery = "sent";
       m.delivery_error = null;
-      const security = c.label === "security";
+      const who = IDENTITIES[c.label] ?? IDENTITIES.support;
       mailOut.push({
-        from: security ? "Help24 Security <security@help24.co.ke>" : "Help24 Support <support@help24.co.ke>",
+        from: `${who.signature} <${who.address}>`,
         to: c.contact_email,
         subject: `Re: ${c.subject} [${c.ref}]`,
-        text: `${m.body}\n\n${security ? "Help24 Security" : "Help24 Support"}\nhelp24.co.ke`,
+        text: `${m.body}\n\n${who.signature}\nhelp24.co.ke`,
       });
       touch(c, "waiting");
     }
@@ -77,9 +87,15 @@ export function createFakeSupport({ personByEmail }) {
     setMailDown(v) {
       mailDown = v;
     },
-    /** As if workers/help24-mail had delivered an email to support@ or info@. */
+    /** As if workers/help24-mail had delivered an email to one of our addresses. */
     inbound({ from, name = null, to = "support@help24.co.ke", subject, text, verified = true, attachments = 0 }) {
-      const label = to.startsWith("security@") ? "security" : to.startsWith("info@") ? "general" : "support";
+      const label = to.startsWith("security@")
+        ? "security"
+        : to.startsWith("dataprotection@")
+          ? "dataprotection"
+          : to.startsWith("info@")
+            ? "general"
+            : "support";
       const c = open({ email: from, name, subject, startedBy: "member", label });
       messages.push({ id: randomUUID(), conversation_id: c.id, author: "member", admin_id: null, internal: false, channel: "email", body: text, full_body: null, sender_verified: verified, attachment_count: attachments, delivery: null, delivery_error: null, created_at: now() });
       return c;
@@ -89,8 +105,8 @@ export function createFakeSupport({ personByEmail }) {
       if (method === "GET" && p === "/admin/support/conversations") {
         const status = url.searchParams.get("status");
         const label = url.searchParams.get("label");
-        // Without a label: support@ and info@ only; security@ is listed on its own.
-        const inScope = (c) => (label ? c.label === label : c.label !== "security");
+        // Without a label: support@ and info@ only; security@ and dataprotection@ are listed on their own.
+        const inScope = (c) => (label ? c.label === label : !SEPARATE.includes(c.label));
         const list = conversations
           .filter((c) => (status ? c.status === status : true) && inScope(c))
           .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at))
@@ -100,14 +116,15 @@ export function createFakeSupport({ personByEmail }) {
           });
         const counts = { open: 0, waiting: 0, closed: 0 };
         for (const c of conversations.filter(inScope)) counts[c.status]++;
-        const open_by_label = { support: 0, general: 0, security: 0 };
+        const open_by_label = { support: 0, general: 0, security: 0, dataprotection: 0 };
         for (const c of conversations) if (c.status === "open") open_by_label[c.label]++;
         return send(200, { counts, open_by_label, conversations: list });
       }
       if (method === "POST" && p === "/admin/support/conversations") {
         if (!body.email || !body.subject?.trim() || !body.body?.trim()) return apiFail(400, "Write a message first.");
-        if (body.from !== undefined && !["support", "security"].includes(body.from)) return apiFail(400, "from must be one of: support, security");
-        const c = open({ email: body.email, subject: body.subject.trim(), startedBy: "staff", label: body.from === "security" ? "security" : "support" });
+        const senders = ["support", "security", "dataprotection"];
+        if (body.from !== undefined && !senders.includes(body.from)) return apiFail(400, `from must be one of: ${senders.join(", ")}`);
+        const c = open({ email: body.email, subject: body.subject.trim(), startedBy: "staff", label: body.from ?? "support" });
         return send(201, { conversationId: c.id, ...reply(c, admin, body.body) });
       }
       const m = /^\/admin\/support\/conversations\/([0-9a-f-]{36})(\/.*)?$/.exec(p);

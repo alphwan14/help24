@@ -32,7 +32,9 @@ export default async function InboxPage({ searchParams }: PageProps) {
     ? (params.status as ConversationStatus)
     : "all";
   const label: InboxLabel | null =
-    params.label === "support" || params.label === "general" || params.label === "security" ? params.label : null;
+    params.label === "support" || params.label === "general" || params.label === "security" || params.label === "dataprotection"
+      ? params.label
+      : null;
 
   const listRequest = startEarly(getSupportList({ status: status === "all" ? undefined : status, label: label ?? undefined }));
   const admin = await getCurrentAdmin();
@@ -55,6 +57,7 @@ export default async function InboxPage({ searchParams }: PageProps) {
   };
   const now = Date.now();
   const securityOpen = list?.open_by_label?.security ?? 0;
+  const dataProtectionOpen = list?.open_by_label?.dataprotection ?? 0;
 
   return (
     <FilterScope>
@@ -91,6 +94,20 @@ export default async function InboxPage({ searchParams }: PageProps) {
               Security
               {securityOpen > 0 && <span className="ml-1.5 text-caution-700" data-testid="security-open">{securityOpen}</span>}
             </FilterLink>
+            {/* Kept apart too: dataprotection@ mail is never in "Every inbox". */}
+            <FilterLink
+              href={href(status, "dataprotection")}
+              active={label === "dataprotection"}
+              className="text-gray-500 hover:text-gray-900"
+              activeClassName="font-semibold text-gray-900"
+            >
+              Data protection
+              {dataProtectionOpen > 0 && (
+                <span className="ml-1.5 text-caution-700" data-testid="dataprotection-open">
+                  {dataProtectionOpen}
+                </span>
+              )}
+            </FilterLink>
           </div>
         </div>
 
@@ -98,6 +115,17 @@ export default async function InboxPage({ searchParams }: PageProps) {
           <p className="text-[13px]">
             <Link href="/dashboard/inbox/new?from=security" className="font-medium text-gray-900 hover:underline" data-testid="security-new">
               New message from security@
+            </Link>
+          </p>
+        )}
+        {label === "dataprotection" && (
+          <p className="text-[13px]">
+            <Link
+              href="/dashboard/inbox/new?from=dataprotection"
+              className="font-medium text-gray-900 hover:underline"
+              data-testid="dataprotection-new"
+            >
+              New message from dataprotection@
             </Link>
           </p>
         )}
@@ -115,7 +143,9 @@ export default async function InboxPage({ searchParams }: PageProps) {
               <p className="mt-1 text-[13px] text-gray-400">
                 {label === "security"
                   ? "New mail to security@ appears here as it arrives."
-                  : "New mail to support@ and info@ appears here as it arrives."}
+                  : label === "dataprotection"
+                    ? "New mail to dataprotection@ appears here as it arrives."
+                    : "New mail to support@ and info@ appears here as it arrives."}
               </p>
             </div>
           ) : (
