@@ -53,7 +53,7 @@ export default async function AccountModerationPage({ params }: PageProps) {
         ← Moderation queue
       </Link>
 
-      <div className="grid gap-5 items-start lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">
+      <div className="grid grid-cols-1 gap-5 items-start lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">
         <div className="space-y-5 min-w-0 lg:col-start-1 lg:row-start-1">
           <section className="card p-4 sm:p-5 space-y-4">
             <AccountHeader summary={p} />

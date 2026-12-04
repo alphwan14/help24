@@ -74,7 +74,7 @@ export default function PackagesClient({
   return (
     <div className="space-y-4">
       {error && <div className="card p-3 text-sm text-red-700 bg-red-50">{error}</div>}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {packages.map((pkg) => (
           <div key={pkg.id} className={`card p-5 space-y-2 ${pkg.active ? "" : "opacity-60"}`}>
             <div className="flex items-center justify-between">

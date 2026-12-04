@@ -69,7 +69,7 @@ export default async function VerificationPage({ params }: PageProps) {
         </p>
       </div>
 
-      <div className="grid gap-5 items-start lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-5 items-start lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5 min-w-0">
           <section className="card p-4">
             <h3 className="text-[13px] font-semibold text-gray-900">Documents</h3>
@@ -79,7 +79,7 @@ export default async function VerificationPage({ params }: PageProps) {
             {v.files_deleted_at ? (
               <p className="text-[13px] text-gray-600 mt-3">Deleted on {fmtDate(v.files_deleted_at)}.</p>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 mt-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 mt-3">
                 {v.files.map((f, i) => (
                   <figure key={i} className="rounded-lg border border-gray-200 overflow-hidden bg-gray-50">
                     {f.url && !f.is_pdf ? (

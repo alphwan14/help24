@@ -81,7 +81,7 @@ export default function AlertEmailsForm({ initial }: { initial: AlertEmailSettin
 
       <fieldset disabled={off} className={off ? "opacity-50" : ""}>
         <legend className="text-sm font-medium text-gray-900">About</legend>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {CATEGORIES.map((c) => (
             <label key={c.value} className="flex cursor-pointer items-start gap-3 text-sm">
               <input

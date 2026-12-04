@@ -218,7 +218,7 @@ export default async function MarketplaceRequestPage({ params }: PageProps) {
         {answers.length > 0 && <p className="text-[12px] text-indigo-500">{answers.join(" · ")}</p>}
       </section>
 
-      <div className="grid gap-5 items-start lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 gap-5 items-start lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-5 min-w-0">
           {needsProvider && (
             <section className="card p-4 sm:p-5">

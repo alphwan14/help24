@@ -80,7 +80,7 @@ export default async function ProviderCardsPage({ searchParams }: PageProps) {
         </div>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Tile label="Card opens" value={s.opens} hint={`${s.opens_qr} from the QR code · ${s.opens_link} from a link`} />
             <Tile label="Providers whose card was opened" value={s.providers_shared} hint="The question Phase A is judged on" />
             <Tile label="“Open in Help24” taps" value={s.open_app_taps} hint="From a card page, by someone with the app" />

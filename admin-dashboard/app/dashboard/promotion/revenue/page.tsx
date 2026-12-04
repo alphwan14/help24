@@ -26,7 +26,7 @@ export default async function PromotionRevenuePage() {
         ← All campaigns
       </Link>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <div className="card p-5">
           <p className="text-xs text-gray-400">Total promotion revenue</p>
           <p className="text-2xl font-bold mt-1">{kes(revenue.total_kes)}</p>

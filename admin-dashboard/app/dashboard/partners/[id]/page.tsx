@@ -53,7 +53,7 @@ export default async function PartnerAgentPage({ params }: { params: Promise<{ i
             {agent.status === "active" ? "Active" : "Paused"}
           </span>
         </div>
-        <dl className="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-3 text-[13px]">
+        <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-3 text-[13px]">
           <div><dt className="text-gray-500 inline">Email </dt><dd className="inline text-gray-900">{agent.email ?? "—"}</dd></div>
           <div><dt className="text-gray-500 inline">Phone </dt><dd className="inline text-gray-900 font-tabular">{agent.phone ?? "—"}</dd></div>
           <div>
@@ -66,7 +66,7 @@ export default async function PartnerAgentPage({ params }: { params: Promise<{ i
       {canManage && <AgentControls agentId={agent.id} name={agent.display_name} status={agent.status} hasEmail={!!agent.email} />}
 
       <SummaryTiles summary={summary} failed={progress.failed} />
-      <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[2fr_1fr]">
         <WeeklyBars weeks={weeklyCounts(progress.data, 8, now)} />
         <MethodSplit summary={summary} />
       </div>

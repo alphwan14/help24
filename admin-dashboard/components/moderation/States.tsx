@@ -88,7 +88,7 @@ export function DetailSkeleton() {
         <div className="h-6 w-64 rounded bg-gray-100 animate-pulse" />
         <div className="h-3 w-96 max-w-full rounded bg-gray-100 animate-pulse" />
       </div>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
           {block("h-48")}
           {block("h-64")}

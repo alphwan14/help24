@@ -34,7 +34,7 @@ export async function CodeCard({ code, qrHref }: { code: string; qrHref?: string
   const svg = await qrSvg(code);
   const link = agentLink(code);
   return (
-    <section className="card p-5 grid gap-5 sm:grid-cols-[1fr_auto] items-center" aria-label="Your agent code">
+    <section className="card p-5 grid grid-cols-1 gap-5 sm:grid-cols-[1fr_auto] items-center" aria-label="Your agent code">
       <div className="min-w-0">
         <p className="text-[12px] font-semibold text-gray-500">Agent code</p>
         <p className="font-mono text-3xl font-bold tracking-wider text-gray-900 mt-1" data-testid="partner-code">{code}</p>
