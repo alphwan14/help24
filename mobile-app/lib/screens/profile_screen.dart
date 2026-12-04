@@ -994,9 +994,14 @@ class _LoggedInProfile extends StatelessWidget {
   }
 }
 
-/// "Get ready to work": how many setup steps are done, as "1 of 3" and a
-/// thin bar. Tapping opens the first step that is not done. The parent only
-/// builds it while setup is known and incomplete.
+/// "Get ready to work": how many setup steps are done ("2 of 3") and, under
+/// it, the one to do next. Tapping opens that step. The parent only builds it
+/// while setup is known and incomplete.
+///
+/// NO PROGRESS BAR. There was a thin amber bar here, and on the device it read
+/// as something loading (or a game's level meter), on a page that is meant to
+/// be calm. Naming the next step says more than a bar could: what to do, not
+/// how far along an abstract meter you are.
 class _ProfileSetupRow extends StatelessWidget {
   final ProfileSetup setup;
   final VoidCallback onTap;
@@ -1046,16 +1051,16 @@ class _ProfileSetupRow extends StatelessWidget {
                     Icon(Icons.chevron_right_rounded, size: 20, color: c.contentTertiary),
                   ],
                 ),
-                const SizedBox(height: AppSpace.md),
-                ClipRRect(
-                  borderRadius: AppRadius.pillAll,
-                  child: LinearProgressIndicator(
-                    value: setup.fraction,
-                    minHeight: 4,
-                    backgroundColor: c.surfaceSunken,
-                    valueColor: AlwaysStoppedAnimation<Color>(c.accentFill),
+                if (setup.next != null) ...[
+                  const SizedBox(height: AppSpace.xs),
+                  Text(
+                    'Next: ${setupStepAction(setup.next!)}',
+                    style: AppTypeScale.bodyM.copyWith(
+                      fontFamily: AppTypeScale.family,
+                      color: c.contentSecondary,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

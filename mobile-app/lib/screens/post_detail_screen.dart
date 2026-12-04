@@ -81,10 +81,22 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   /// payment button appears without waiting for a feed reload.
   String? _selectedProviderId;
 
-  /// Applied state, set by a one-shot background check or after submitting
-  /// an offer. Drives the "Applied" state in the action bar.
-  bool _hasApplied = false;
+  /// WHETHER THE VIEWER HAS APPLIED IS KNOWN BEFORE THE SCREEN OPENS.
+  ///
+  /// The answer comes from AppProvider's applied set (loaded at sign-in, kept
+  /// on disk per account, updated the moment an apply succeeds), the same set
+  /// the feed cards read. This screen used to start at "not applied" and ask
+  /// the server after it opened, so every applied post showed "Offer Service"
+  /// for a round trip and then flipped to "You already applied". Reported
+  /// from the device as the server being slow; it was the order of events.
+  ///
+  /// The per-screen check below still runs, as a backstop for an apply made
+  /// on another device since the set was loaded. It can only add to the set.
+  /// [_appliedResolved] lets the bar show its button when the set is not
+  /// known yet (first launch after install, before the server answers) and
+  /// this check has answered "no".
   bool _appliedChecked = false;
+  bool _appliedResolved = false;
 
   JobCompletionStatus? _jobStatus;
   bool _jobStatusChecked = false;
@@ -116,8 +128,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         currentUserId.isNotEmpty &&
         listingTakesApplications(post.type)) {
       _appliedChecked = true;
-      ApplicationService.hasApplied(post.id, currentUserId).then((applied) {
-        if (applied && mounted) setState(() => _hasApplied = true);
+      final postId = post.id;
+      ApplicationService.hasApplied(postId, currentUserId).then((applied) {
+        if (!mounted) return;
+        if (applied) context.read<AppProvider>().markApplied(postId);
+        setState(() => _appliedResolved = true);
       });
     }
     if (!_jobStatusChecked &&
@@ -586,6 +601,14 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   }) {
     final surface = isDark ? AppTheme.darkSurface : AppTheme.lightSurface;
 
+    // See [_appliedChecked]: the shared set answers at once; this screen's own
+    // check only matters while that set is still unknown.
+    final hasApplied =
+        context.select<AppProvider, bool>((p) => p.hasAppliedTo(post.id));
+    final setKnown = context
+        .select<AppProvider, bool>((p) => p.appliedStateKnown(currentUserId));
+    final appliedKnown = hasApplied || _appliedResolved || setKnown;
+
     Widget content;
     if (isAuthor && showPayButton) {
       content = _SecureServiceButton(
@@ -675,7 +698,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         ),
       );
     } else if (!isAuthor &&
-        _hasApplied &&
+        hasApplied &&
         listingTakesApplications(post.type)) {
       content = Container(
         width: double.infinity,
@@ -701,6 +724,15 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
           ],
         ),
       );
+    } else if (!isAuthor &&
+        !appliedKnown &&
+        currentUserId.isNotEmpty &&
+        listingTakesApplications(post.type)) {
+      // Not known yet whether this viewer applied: hold the bar's space and
+      // show nothing, rather than a button that may turn into "You already
+      // applied" a moment later. Only reachable before the applied set has
+      // been read once on this install (it is on disk after that).
+      content = const SizedBox(height: 52);
     } else if (!isAuthor &&
         !listingIsOpen(type: post.type, status: post.status)) {
       content = Container(

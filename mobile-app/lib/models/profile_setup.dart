@@ -9,6 +9,15 @@
 /// steps so nothing is listed twice.
 enum SetupStep { completeProfile, offerServices, verifyIdentity, addPayout }
 
+/// What the member does to finish [step], as it reads after "Next: " on the
+/// Profile card. Lower case because it continues that sentence.
+String setupStepAction(SetupStep step) => switch (step) {
+      SetupStep.completeProfile => 'finish your profile',
+      SetupStep.offerServices => 'offer your services',
+      SetupStep.verifyIdentity => 'verify your identity',
+      SetupStep.addPayout => 'add a payout number',
+    };
+
 class ProfileSetup {
   /// The steps that apply to this member, in order.
   final List<SetupStep> steps;
