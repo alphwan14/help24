@@ -1,17 +1,20 @@
 # Next app release — changes waiting on it
 
 The changes below are merged on `main` but are **not on members' phones** yet.
-Current release: **v1.0.13** (versionCode 14, release commit `339749d`,
-Flutter 3.44.9), published 2026-11-16.
+Current release: **v1.0.14** (versionCode 15, release commit `d9bd2a7`,
+Flutter 3.44.9), published 2026-12-04.
 
 A Dart-only change ships as a **patch** to installed phones of the current
 release (`scripts/shorebird/patch.sh`, docs/shorebird.md), with no new APK and
-no version bump. Patches now target **1.0.13+14**. 1.0.12 phones keep their
+no version bump. Patches now target **1.0.14+15**; 1.0.13+14 phones keep
+Patches 1 to 7 and get nothing newer until they install 1.0.14 (never patch
+1.0.13 from `main`: main declares the notification-action receiver, which the
+1.0.13 APK lacks). 1.0.12 phones keep their
 Patches 1 and 2 and get nothing newer until they install 1.0.13 (never patch
 1.0.12 from `main`: main has the updater's native code and permission, which
 the 1.0.12 APK lacks); the same holds for 1.0.11. A full release is needed only
 for native code, assets, permissions, plugins or a Flutter upgrade; the next
-one must be **≥ 1.0.14+15**. Check `gh release list` first; parallel sessions
+one must be **≥ 1.0.15+16**. Check `gh release list` first; parallel sessions
 have shipped versions before.
 
 Keep this file current: add a row when a change to `mobile-app/` lands, and
@@ -23,12 +26,39 @@ Build in WSL from a commit, never from Windows:
 
 ## Waiting
 
-Nothing since 1.0.13 Patch 4 (below). Live `ops.min_version` is soft and hard **1.0.13** (the owner
-raised it on 2026-11-17; read from `/config` that day). The in-app updater only helps
-from 1.0.13 on: 1.0.12 and older phones still update from the download page.
-For the next release, fill `apk_url`, `sha256` and `size_bytes` in App
-controls (the GitHub asset link, its sha256 and byte size) so 1.0.13 phones
-update in one tap.
+Nothing since 1.0.14.
+
+## Shipped as 1.0.14+15 (2026-12-04)
+
+GitHub release `v1.0.14` (Latest), tag at `d9bd2a7` (PR #47, version bump on
+top of PR #46 `663b0a4`). APK 85,887,776 bytes, sha256
+`a251e53f506144b47037083ba1e8353f7a4039b4bdec47f9c5d364aa81c5a55f`, release
+certificate `48f1d72b…`, engines for all three ABIs, permissions identical to
+1.0.13. Registered with Shorebird (build log `~/h24build/out/release-1.0.14.log`,
+lock in `~/h24build/shorebird/locks/1.0.14+15`). help24.co.ke/download serves
+it (help24_website PR #4, `f320ef3`).
+
+Why a full release: the chat notification buttons (Reply, Mark as read,
+Mute) need flutter_local_notifications' `ActionBroadcastReceiver` in the
+manifest, which no patch can add; the app shows them only from build 15.
+Everything else in it reached 1.0.13 phones as Patches 5 to 7.
+
+Verified on the S20+: installed over the published 1.0.13 (Play Protect
+ALLOW, still signed in, Discover loads), a test push showed the buttons, and
+Mark as read cleared its chat. A successful Reply on a real chat is still to
+be checked by the owner.
+
+For 1.0.13 phones to update in one tap, App controls needs `apk_url`,
+`sha256` and `size_bytes` for this APK plus a soft (or hard) `min_version` of
+1.0.14: the owner's call.
+
+## Shipped as 1.0.13+14 Patches 5 to 7 (2026-11-25 to 2026-12-04)
+
+- Patch 5 (843021): the finding-help card (PR #39, `94738c1`).
+- Patch 6: post photos open at once (PR #42, `119f8e8`).
+- Patch 7: chat notifications in one bundle, unread only, with photos, cleared
+  when the chat opens (PR #46), and the applied-state setup card (PR #43),
+  from `663b0a4`.
 
 ## Shipped as 1.0.13+14 Patch 4 (2026-11-22)
 
