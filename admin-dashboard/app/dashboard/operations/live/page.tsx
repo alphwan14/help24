@@ -58,7 +58,7 @@ export default async function LiveOperationsPage() {
         <Tile label="Paying out" value={fmtKes(m.payingOutKes)} hint={`${m.payingOutCount} waiting on M-Pesa`} failed={b.money.failed} href="/dashboard/payments/escrow" />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2 items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
         <Panel
           title="Requests waiting for anyone"
           note={`Open for more than ${WAITING_AFTER_HOURS} hours with no offer yet, oldest first. Open one to call or notify matching providers.`}

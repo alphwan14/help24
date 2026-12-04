@@ -55,7 +55,7 @@ export function ChartsRouteSkeleton() {
   return (
     <Busy label="Loading charts…">
       <Tiles />
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="card h-72 animate-pulse" />
         <div className="card h-72 animate-pulse" />
       </div>

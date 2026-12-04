@@ -377,12 +377,16 @@ export class NotificationsService {
     //    every message in the thread (not just the latest sender).
     const { data: participants } = await this.supabase.client
       .from('users')
-      .select('id, name')
+      .select('id, name, avatar_url, profile_image')
       .in('id', [user1, user2]);
 
     const nameById: Record<string, string> = {};
+    let senderAvatar = '';
     for (const p of participants ?? []) {
       nameById[p.id as string] = ((p.name as string | null) ?? '').trim() || 'Someone';
+      if (p.id === params.senderId) {
+        senderAvatar = ((p.avatar_url as string | null) || (p.profile_image as string | null) || '').trim();
+      }
     }
     const senderName = nameById[params.senderId] ?? 'Someone';
 
@@ -403,15 +407,26 @@ export class NotificationsService {
       }
     };
 
-    const { data: recent } = await this.supabase.client
+    // The recipient's UNREAD messages from the sender, as WhatsApp shows them:
+    // not the last N lines of the conversation, which brought back messages
+    // already read and the recipient's own replies under their own name.
+    // Opening the chat stamps seen_at (markMessagesSeen), so the next push
+    // starts a fresh list. The 10 newest at most.
+    const { data: unread } = await this.supabase.client
       .from('chat_messages')
       .select('sender_id, content, type, created_at, deleted_for_everyone')
       .eq('chat_id', params.chatId)
+      .eq('sender_id', params.senderId)
+      .is('seen_at', null)
       .order('created_at', { ascending: false })
-      .limit(7);
+      .limit(10);
+    // Never empty: a read stamped in the same instant still shows this message.
+    const recent = unread && unread.length > 0
+      ? unread
+      : [{ sender_id: params.senderId, content: params.messagePreview, type: 'text', created_at: new Date().toISOString(), deleted_for_everyone: false }];
 
     // Oldest→newest, skip soft-deleted, denormalise sender name + epoch ms.
-    const thread = (recent ?? [])
+    const thread = recent
       .filter((m) => m.deleted_for_everyone !== true)
       .reverse()
       .map((m) => ({
@@ -437,6 +452,9 @@ export class NotificationsService {
         sender_id: params.senderId,
         // Full recent thread for MessagingStyle (JSON, ~1KB — well under FCM's 4KB).
         thread:    JSON.stringify(thread),
+        // The sender's photo, for the notification's avatar (the app loads it
+        // through its photo CDN). Absent when they have none.
+        ...(senderAvatar ? { sender_avatar: senderAvatar } : {}),
         // Emitter fingerprint: lets the Flutter client tell a legitimate push
         // (this backend, current build) apart from any push emitted by STALE
         // code — e.g. a Render deployment still running the pre-data-only build,

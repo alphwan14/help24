@@ -90,7 +90,7 @@ export default function Ledger({
                   </p>
                 )}
                 {hasState(e) && (
-                  <div className="grid sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <StateBlock title="Before" value={e.previous_state} />
                     <StateBlock title="After" value={e.new_state} />
                   </div>

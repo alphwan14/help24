@@ -39,7 +39,7 @@ export default async function PartnerOverviewPage() {
               </section>
             )}
             <SummaryTiles summary={summary} failed={progress.failed} />
-            <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[2fr_1fr]">
               <WeeklyBars weeks={weeklyCounts(progress.data, 8, now)} />
               <MethodSplit summary={summary} />
             </div>

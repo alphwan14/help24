@@ -44,7 +44,7 @@ export default async function VerificationsPage({ searchParams }: PageProps) {
   return (
     <div className="space-y-5">
       {summary.ok && (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Stat label="Waiting for review" value={summary.data.pending} />
           <Stat label="Waiting over 24 h" value={summary.data.overdue} tone={summary.data.overdue > 0 ? "critical" : undefined} />
           <Stat

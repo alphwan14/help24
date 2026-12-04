@@ -71,7 +71,7 @@ export default async function ReportInvestigationPage({ params }: PageProps) {
         </p>
       </div>
 
-      <div className="grid gap-5 items-start lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">
+      <div className="grid grid-cols-1 gap-5 items-start lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">
         {/* ── Primary: what is alleged, about what ─────────────────── */}
         <div className="space-y-5 min-w-0 lg:col-start-1 lg:row-start-1">
           <Section title="The report" layer="allegation" note="What the reporter says happened — an allegation, not a finding.">
@@ -322,7 +322,7 @@ function JobSection({ job }: { job: NonNullable<ReportInvestigation["job"]> }) {
       </p>
       <p className="text-[12.5px] text-gray-500 mt-1">The reported account {ROLE_IN_JOB[job.reported_role] ?? "—"}.</p>
 
-      <div className="grid sm:grid-cols-2 gap-3 mt-3 text-[12.5px]">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 text-[12.5px]">
         <div className="rounded-lg border border-gray-100 p-3">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400 mb-1.5">Payments</p>
           {job.transactions.length === 0 ? (

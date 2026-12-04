@@ -107,7 +107,7 @@ export default function ControlsClient({
         {!canEdit && " Only a Senior Admin can change them."}
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <FeaturesCard key={JSON.stringify(config.ops.kill_switches)} value={config.ops.kill_switches} last={lastChange("ops.kill_switches")} {...shared} />
         <VersionCard key={JSON.stringify(config.ops.min_version)} value={config.ops.min_version} last={lastChange("ops.min_version")} {...shared} />
         <MaintenanceCard key={JSON.stringify(config.ops.maintenance)} value={config.ops.maintenance} last={lastChange("ops.maintenance")} {...shared} />

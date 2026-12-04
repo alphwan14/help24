@@ -189,6 +189,10 @@ class DeliveryReceipts {
     }
   }
 
+  /// The signed-in Firebase user and a fresh ID token, from any isolate: the
+  /// backend's own routes (a reply's push) take this, not the Supabase token.
+  static Future<({String uid, String idToken})?> firebaseIdentity() => _firebaseIdentity();
+
   /// Headers for a PostgREST call made with a [backgroundSession] token.
   static Map<String, String> headersFor(String jwt) => _headers(jwt);
 

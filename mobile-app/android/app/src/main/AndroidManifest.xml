@@ -126,6 +126,15 @@
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="${MAPS_API_KEY}"/>
+        <!-- The buttons on a chat notification (Reply, Mark as read, Mute).
+             flutter_local_notifications sends their taps to this receiver and
+             does not declare it itself: without it the taps went nowhere.
+             Native, so it ships with a full release (1.0.14+15), never a
+             patch; lib/services/notification_service.dart shows the buttons
+             only on builds from 15 up. -->
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
     </application>
     <queries>
         <intent>

@@ -50,7 +50,7 @@ export default function MoneyPanel({ money, role }: { money: DisputeMoney; role:
         )}
       </div>
 
-      <dl className="grid sm:grid-cols-3 gap-3 text-[12.5px]">
+      <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12.5px]">
         <div>
           <dt className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Ruling on record</dt>
           <dd className="text-gray-800 mt-0.5">{r ? RULING_LABELS[r.type] ?? r.type : "None recorded"}</dd>

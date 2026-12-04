@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { PERIOD_OPTIONS, type PeriodKey } from "@/lib/periods";
 
@@ -16,22 +17,51 @@ export default function PeriodSelect({ value, range }: { value: PeriodKey; range
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
-  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [sheet, setSheet] = useState(false);
   const current = PERIOD_OPTIONS.find((o) => o.key === value)!;
+
+  // Where the menu goes. It is drawn in a portal, not inside the page: on a
+  // phone <main> is its own scroll box, and a menu inside it was cut off below
+  // the last card and, under a narrow button ("Today"), ran off the left edge.
+  // Phones get a bottom sheet; wider screens a menu under the button, kept on
+  // screen.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const narrow = !window.matchMedia("(min-width: 640px)").matches;
+      setSheet(narrow);
+      const r = button.current?.getBoundingClientRect();
+      if (!r || narrow) return setPlace(null);
+      const width = Math.max(224, r.width);
+      const left = Math.min(Math.max(8, r.left), window.innerWidth - width - 8);
+      setPlace({ top: r.bottom + 6, left, width });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!menu.current?.contains(t) && !button.current?.contains(t)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
+    // The page scrolling under an anchored menu would leave it floating.
+    const onScroll = (e: Event) => !sheet && !menu.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
+    document.addEventListener("scroll", onScroll, true);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
+      document.removeEventListener("scroll", onScroll, true);
     };
-  }, [open]);
+  }, [open, sheet]);
 
   function choose(key: PeriodKey) {
     setOpen(false);
@@ -39,14 +69,37 @@ export default function PeriodSelect({ value, range }: { value: PeriodKey; range
     startTransition(() => router.push(`${pathname}?period=${key}`, { scroll: false }));
   }
 
+  const options = (["days", "months"] as const).map((g) => (
+    <div key={g} className="py-1 first:pt-0.5">
+      <p className="px-2.5 pb-1 text-[11px] font-medium text-gray-400">{g === "days" ? "Days" : "Months"}</p>
+      {PERIOD_OPTIONS.filter((o) => o.group === g).map((o) => (
+        <button
+          key={o.key}
+          role="option"
+          aria-selected={o.key === value}
+          onClick={() => choose(o.key)}
+          className={[
+            "w-full flex items-center justify-between px-2.5 rounded-lg transition-colors",
+            sheet ? "h-12 text-[15px]" : "h-9 text-[13.5px]",
+            o.key === value ? "bg-gray-100 text-gray-900 font-medium" : "text-gray-700 hover:bg-gray-50",
+          ].join(" ")}
+        >
+          {o.label}
+          {o.key === value && <Check className="w-4 h-4 text-gray-900" />}
+        </button>
+      ))}
+    </div>
+  ));
+
   return (
-    <div ref={box} className="relative">
+    <div className="relative">
       <button
+        ref={button}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex items-center gap-2.5 h-10 pl-3.5 pr-3 rounded-lg border border-gray-200 bg-surface hover:border-gray-300 transition-colors text-left"
+        className="flex items-center gap-2.5 h-10 pl-3.5 pr-3 rounded-lg border border-gray-200 bg-surface hover:border-gray-300 transition-colors text-left max-w-full"
       >
         <CalendarIcon className="w-4 h-4 text-gray-400 shrink-0" />
         <span className="min-w-0">
@@ -56,34 +109,36 @@ export default function PeriodSelect({ value, range }: { value: PeriodKey; range
         <Chevron className={["w-4 h-4 text-gray-400 shrink-0 transition-transform", open ? "rotate-180" : ""].join(" ")} />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          aria-label="Period"
-          className="absolute right-0 z-30 mt-1.5 w-56 rounded-xl border border-gray-200 bg-surface p-1.5 shadow-lg"
-        >
-          {(["days", "months"] as const).map((g) => (
-            <div key={g} className="py-1 first:pt-0.5">
-              <p className="px-2.5 pb-1 text-[11px] font-medium text-gray-400">{g === "days" ? "Days" : "Months"}</p>
-              {PERIOD_OPTIONS.filter((o) => o.group === g).map((o) => (
-                <button
-                  key={o.key}
-                  role="option"
-                  aria-selected={o.key === value}
-                  onClick={() => choose(o.key)}
-                  className={[
-                    "w-full flex items-center justify-between h-9 px-2.5 rounded-lg text-[13.5px] transition-colors",
-                    o.key === value ? "bg-gray-100 text-gray-900 font-medium" : "text-gray-700 hover:bg-gray-50",
-                  ].join(" ")}
-                >
-                  {o.label}
-                  {o.key === value && <Check className="w-4 h-4 text-gray-900" />}
-                </button>
-              ))}
+      {open &&
+        (sheet || place) &&
+        createPortal(
+          sheet ? (
+            <div className="fixed inset-0 z-[70] flex items-end bg-black/40" role="presentation">
+              <div
+                ref={menu}
+                role="listbox"
+                aria-label="Period"
+                className="w-full max-h-[85vh] overflow-y-auto rounded-t-2xl border-t border-gray-200 bg-surface px-3 pt-2 shadow-lg"
+                style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
+              >
+                <div className="mx-auto mb-2 mt-1 h-1 w-10 rounded-full bg-gray-200" aria-hidden="true" />
+                <p className="px-2.5 pb-2 text-[15px] font-semibold text-gray-900">Period</p>
+                {options}
+              </div>
             </div>
-          ))}
-        </div>
-      )}
+          ) : (
+            <div
+              ref={menu}
+              role="listbox"
+              aria-label="Period"
+              className="fixed z-[70] max-h-[70vh] overflow-y-auto rounded-xl border border-gray-200 bg-surface p-1.5 shadow-lg"
+              style={{ top: place!.top, left: place!.left, width: place!.width }}
+            >
+              {options}
+            </div>
+          ),
+          document.body,
+        )}
     </div>
   );
 }

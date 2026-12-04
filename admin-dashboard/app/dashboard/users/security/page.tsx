@@ -74,15 +74,17 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
       <p className="text-[13px] text-gray-500">Sign-ins, refused access and admin changes, newest first. Times are Nairobi time.</p>
 
       <div className="flex flex-wrap items-center gap-2">
-        <nav className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5" aria-label="Whose activity">
+        <nav className="inline-flex max-w-full overflow-x-auto rounded-lg border border-gray-200 bg-surface p-0.5" aria-label="Whose activity">
           {WHO_FILTERS.map((f) => (
             <Link
               key={f.id}
               href={href({ who: f.id === "all" ? null : f.id, before: null })}
               aria-current={who === f.id ? "page" : undefined}
               className={[
-                "px-3 py-1.5 rounded-md text-[13px] font-medium",
-                who === f.id ? "bg-gray-900 text-white" : "text-gray-600 hover:text-gray-900",
+                "shrink-0 px-3 py-1.5 rounded-md text-[13px] font-medium",
+                // Theme roles, not bg-gray-900/text-white: gray-900 turns light in dark
+                // mode while white stays white, which left the chosen tab unreadable.
+                who === f.id ? "bg-action text-on-action" : "text-gray-600 hover:text-gray-900",
               ].join(" ")}
             >
               {f.label}

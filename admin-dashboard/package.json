@@ -11,6 +11,7 @@
     "lint": "next lint",
     "test": "node --no-warnings --test \"lib/*.test.mjs\" \"lib/partners/*.test.mjs\"",
     "test:e2e": "node e2e/run.mjs",
+    "audit:mobile": "node e2e/mobile-audit.mjs",
     "emails:build": "node supabase-auth-emails/build.mjs"
   },
   "dependencies": {

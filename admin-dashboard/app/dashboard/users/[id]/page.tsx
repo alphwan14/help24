@@ -151,7 +151,7 @@ function Header({ m }: { m: MemberProfile }) {
         </div>
       </div>
 
-      <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 text-[13px]">
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 text-[13px]">
         <div className="flex gap-2">
           <dt className="text-gray-500 w-28 shrink-0">Last used the app</dt>
           <dd className="text-gray-900">
@@ -254,7 +254,7 @@ export default async function MemberPage({ params }: PageProps) {
         />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2 items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
         <ListCard title="Posted" section={m.posted} empty="Has not posted anything.">
           {(rows) =>
             rows.map((p) => (

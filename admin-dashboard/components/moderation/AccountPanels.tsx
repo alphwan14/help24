@@ -149,7 +149,7 @@ export function SignalsGrid({ s }: { s: Signals }) {
         <LayerTag layer="platform" />
         <span className="text-[11.5px] text-gray-400">Counts from platform records — context, not a score</span>
       </div>
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {groups.map((g) => (
           <div key={g.title} className="rounded-lg border border-gray-100 p-3">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-400 mb-1.5">{g.title}</p>

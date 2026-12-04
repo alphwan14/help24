@@ -107,7 +107,7 @@ export default async function PaymentPage({ params }: PageProps) {
 
       <PaymentActions transactionId={tx.id} actions={detail.actions} hasProvider={!!post?.selected_provider_id} />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* Everything that happened */}
         <section className="card p-5">
           <h3 className="text-[13px] font-semibold text-gray-900 mb-4">What happened</h3>
