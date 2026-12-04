@@ -102,10 +102,12 @@ function alterRole(verifier) {
   const file = join(dir, 'alter.sql');
   try {
     writeFileSync(file, `ALTER ROLE ${ROLE} PASSWORD '${verifier}';\n`, { mode: 0o600 });
-    const r = spawnSync('npx', ['--no-install', 'supabase', 'db', 'query', '--linked', '--yes', '-f', file], {
+    // One fixed command string (npx needs a shell on Windows). It contains only
+    // constants and the temp-file path, never the password or the verifier.
+    const r = spawnSync(`npx --no-install supabase db query --linked --yes -f "${file}"`, {
       cwd: ROOT,
       encoding: 'utf8',
-      shell: process.platform === 'win32',
+      shell: true,
     });
     const out = `${r.stdout || ''}\n${r.stderr || ''}`;
     if (r.status !== 0 || /"_tag"\s*:\s*"Error"|ERROR:/.test(out)) {
