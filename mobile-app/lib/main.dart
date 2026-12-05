@@ -539,6 +539,8 @@ class _Help24AppState extends State<Help24App> with WidgetsBindingObserver {
       case 'hire_again_accepted':
       case 'hire_again_declined':
       case 'hire_again_withdrawn':
+      // The provider is off a cancelled job, so its lifecycle would refuse them.
+      case 'job_cancelled':
         if (postId != null && postId.isNotEmpty) {
           await _openPost(context, postId: postId);
         } else {

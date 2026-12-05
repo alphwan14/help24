@@ -11,6 +11,7 @@ import {
   REQUEST_ID_HEADER,
   RequestContextStore,
 } from './request-context/request-context';
+import { FEATURE_DISABLED_LOCAL, FeatureDisabledException } from './feature-disabled.exception';
 
 /**
  * The last stop for every error.
@@ -79,7 +80,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.error(`Unhandled non-Error throw: ${safeDescribe(exception)}`);
     }
 
-    if (status >= 500) {
+    if (exception instanceof FeatureDisabledException) {
+      // A deliberate "switched off" answer, not a failure: INFO, and the
+      // access log is told the same (feature-disabled.exception.ts).
+      (response as { locals?: Record<string, unknown> }).locals ??= {};
+      (response as { locals: Record<string, unknown> }).locals[FEATURE_DISABLED_LOCAL] = true;
+      this.logger.log(`${request.method} ${request.url} → ${status} (feature switched off)`);
+    } else if (status >= 500) {
       this.logger.error(`${request.method} ${request.url} → ${status}`);
     }
 

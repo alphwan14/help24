@@ -2,6 +2,7 @@ import { Injectable, LogLevel, NestMiddleware } from '@nestjs/common';
 import { NextFunction, Request, Response } from 'express';
 import { RequestContextStore } from '../request-context/request-context';
 import { StructuredLogger } from './structured-logger.service';
+import { FEATURE_DISABLED_LOCAL } from '../feature-disabled.exception';
 
 /**
  * One structured line per HTTP request, emitted when the response completes.
@@ -53,7 +54,12 @@ export class AccessLogMiddleware implements NestMiddleware {
 
     const status = res.statusCode;
 
-    this.logger.write(levelFor(status, req, aborted), 'HTTP', `${req.method} ${context?.path ?? req.path} ${status}`, {
+    // A deliberate "switched off" 503 (feature-disabled.exception.ts) is not an
+    // outage: log it at the normal level so ERROR keeps meaning something broke.
+    const featureOff = (res.locals as Record<string, unknown> | undefined)?.[FEATURE_DISABLED_LOCAL] === true;
+    const level = featureOff ? 'log' : levelFor(status, req, aborted);
+
+    this.logger.write(level, 'HTTP', `${req.method} ${context?.path ?? req.path} ${status}`, {
       // ── The fields the brief asks for ──────────────────────────────────────
       // (timestamp, requestId and userId are added by StructuredLogger from
       // the request context — they are not repeated here.)

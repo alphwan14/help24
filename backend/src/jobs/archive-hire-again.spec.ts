@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { EventsService } from '../events/events.service';
 import { Call, fakeSupabase, opArgs } from '../moderation/fake-supabase.testspec';
 import { NotificationsService } from '../notifications/notifications.service';
-import { JobsService } from './jobs.service';
+import { JobsService, UNASSIGNED_BEFORE_PAYMENT_KEY } from './jobs.service';
 import { HIRE_AGAIN_KEY } from './hire-again';
 
 /**
@@ -50,12 +50,15 @@ describe('JobsService.archivePost and Hire again', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u_provider', type: 'hire_again_withdrawn' }));
   });
 
-  it('leaves every other job exactly as before', async () => {
-    const { service, update, send } = build({});
+  it('any job deleted before payment takes the provider off too, keeping who it was', async () => {
+    // Owner decision 2026-12-05: a customer cancelling is not the provider's
+    // doing, so it must not count against their completion rate.
+    const { service, update, send } = build({ _when: 'today' });
     await service.archivePost('p1', 'u_client');
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'job_cancelled' }));
-    expect(update()).toMatchObject({ status: 'cancelled' });
-    expect('selected_provider_id' in update()).toBe(false);
-    expect('attributes' in update()).toBe(false);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u_provider', type: 'job_cancelled' }));
+    expect(update()).toMatchObject({ status: 'cancelled', selected_provider_id: null });
+    const attrs = update().attributes as Record<string, Record<string, unknown> | string>;
+    expect(attrs._when).toBe('today'); // the post's own answers are kept
+    expect(attrs[UNASSIGNED_BEFORE_PAYMENT_KEY]).toMatchObject({ provider_id: 'u_provider' });
   });
 });

@@ -373,6 +373,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'hire_again_accepted':
       case 'hire_again_declined':
       case 'hire_again_withdrawn':
+      // A cancelled job takes the provider off it (2026-12-05), so its
+      // lifecycle would refuse them: open the job itself, which says it closed.
+      case 'job_cancelled':
         final hirePostId = n.postId;
         if (hirePostId != null) await _openListing(hirePostId);
         return;

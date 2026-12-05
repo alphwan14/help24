@@ -20,6 +20,14 @@ import { autoApproveDeadline, autoApproveHours } from './auto-approval';
 import { POST_IMAGES_BUCKET, postPhotoPaths } from './post-photos';
 import { HIRE_AGAIN_KEY, HireAgainState, hireAgainState, readHireAgainMarker } from './hire-again';
 
+/**
+ * Reserved post attribute (leading `_`, ignored by the app's attribute
+ * display): the provider a job was assigned to when its customer deleted it
+ * before payment. They come off selected_provider_id so the cancellation is
+ * not counted against them; this keeps who it was for history and support.
+ */
+export const UNASSIGNED_BEFORE_PAYMENT_KEY = '_unassigned_before_payment';
+
 @Injectable()
 export class JobsService {
   private readonly logger = new Logger(JobsService.name);
@@ -818,18 +826,23 @@ export class JobsService {
     const cancelWorkflow = post.status === 'assigned' && !!providerId;
     if (cancelWorkflow) update.status = 'cancelled';
 
-    // Hire again (hire-again.ts): deleting the request before anyone paid is
-    // the customer withdrawing it, so it ends the same way Withdraw does: the
-    // provider comes off the post. A cancelled post that still names them
-    // counts against their completion rate (fn_recompute_provider_reputation),
-    // and they did nothing wrong. Found on the S20+ test, 2026-12-05.
+    // The customer cancelling before anyone paid is not the provider's doing,
+    // so the provider comes off the post. A cancelled post that still names
+    // them counts as a concluded job they did not complete
+    // (fn_recompute_provider_reputation) and lowered their completion rate.
+    // Owner decision 2026-12-05, after the S20+ test showed it.
+    // Who it was is kept on the post (attributes) for history and support.
+    // Hire again requests end exactly like Withdraw (hire-again.ts).
     const hireMarker = readHireAgainMarker(post.attributes);
-    if (cancelWorkflow && hireMarker && !hireMarker.closed) {
+    if (cancelWorkflow && providerId) {
       update.selected_provider_id = null;
-      update.attributes = {
-        ...((post.attributes as Record<string, unknown>) ?? {}),
-        [HIRE_AGAIN_KEY]: { ...hireMarker, closed: 'withdrawn', closed_at: now },
-      };
+      const attributes = { ...((post.attributes as Record<string, unknown>) ?? {}) };
+      if (hireMarker && !hireMarker.closed) {
+        attributes[HIRE_AGAIN_KEY] = { ...hireMarker, closed: 'withdrawn', closed_at: now };
+      } else {
+        attributes[UNASSIGNED_BEFORE_PAYMENT_KEY] = { provider_id: providerId, at: now };
+      }
+      update.attributes = attributes;
     }
 
     await this.supabase.client.from('posts').update(update).eq('id', postId);
