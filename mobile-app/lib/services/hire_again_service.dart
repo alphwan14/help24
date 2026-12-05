@@ -73,6 +73,81 @@ class HireAgainOptions {
   }
 }
 
+/// One person on My providers.
+class MyProvider {
+  final String providerId;
+  final String? name;
+  final String? avatarUrl;
+  final String? profession;
+
+  /// The customer's own private label ("Kamau, fundi wa maji"). Only they see
+  /// it, and it is always shown BESIDE the real name, never instead of it.
+  final String? label;
+
+  /// Hired only: how many finished jobs together, and the last one.
+  final int jobsTogether;
+  final String? lastJobPostId;
+  final String? lastJobTitle;
+  final int? lastJobAmount;
+  final DateTime? lastJobAt;
+
+  /// A request to them still waiting for an answer.
+  final String? pendingPostId;
+
+  const MyProvider({
+    required this.providerId,
+    this.name,
+    this.avatarUrl,
+    this.profession,
+    this.label,
+    this.jobsTogether = 0,
+    this.lastJobPostId,
+    this.lastJobTitle,
+    this.lastJobAmount,
+    this.lastJobAt,
+    this.pendingPostId,
+  });
+
+  bool get hired => jobsTogether > 0;
+  String get displayName => (name == null || name!.isEmpty) ? 'Provider' : name!;
+
+  factory MyProvider.fromJson(Map<String, dynamic> j) {
+    final last = j['last_job'] is Map<String, dynamic> ? j['last_job'] as Map<String, dynamic> : null;
+    String? s(Object? v) => (v is String && v.trim().isNotEmpty) ? v.trim() : null;
+    return MyProvider(
+      providerId: j['provider_id'] as String? ?? '',
+      name: s(j['name']),
+      avatarUrl: s(j['avatar_url']),
+      profession: s(j['profession']),
+      label: s(j['label']),
+      jobsTogether: (j['jobs_together'] as num?)?.toInt() ?? 0,
+      lastJobPostId: s(last?['post_id']),
+      lastJobTitle: s(last?['title']),
+      lastJobAmount: (last?['amount'] as num?)?.round(),
+      lastJobAt: DateTime.tryParse(last?['paid_at'] as String? ?? ''),
+      pendingPostId: s(j['pending_post_id']),
+    );
+  }
+}
+
+/// GET /jobs/my-providers.
+class MyProviders {
+  final List<MyProvider> hired;
+  final List<MyProvider> saved;
+  const MyProviders({required this.hired, required this.saved});
+
+  bool get isEmpty => hired.isEmpty && saved.isEmpty;
+
+  factory MyProviders.fromJson(Map<String, dynamic> j) {
+    List<MyProvider> list(Object? v) => [
+          if (v is List)
+            for (final e in v)
+              if (e is Map<String, dynamic>) MyProvider.fromJson(e),
+        ].where((p) => p.providerId.isNotEmpty).toList();
+    return MyProviders(hired: list(j['hired']), saved: list(j['saved']));
+  }
+}
+
 /// Where a Hire again request stands (lifecycle `hire_again.state`).
 enum HireAgainState { awaitingProvider, accepted, declined, withdrawn }
 
@@ -117,6 +192,31 @@ class HireAgainService {
         .replace(queryParameters: {'user_id': userId, 'provider_id': providerId});
     final response = await _send(() => api.get(uri));
     return HireAgainOptions.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  /// My providers: people hired before, then saved providers not yet hired.
+  static Future<MyProviders> myProviders({required String userId}) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/jobs/my-providers')
+        .replace(queryParameters: {'user_id': userId});
+    final response = await _send(() => api.get(uri));
+    return MyProviders.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  /// The caller's private label for a provider; empty clears it. Returns the
+  /// saved label, or null when cleared.
+  static Future<String?> setLabel({
+    required String userId,
+    required String providerId,
+    required String label,
+  }) async {
+    final response = await _send(() => api.put(
+          Uri.parse('${ApiConfig.baseUrl}/jobs/provider-label'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'user_id': userId, 'provider_id': providerId, 'label': label.trim()}),
+        ));
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    final saved = json['label'];
+    return saved is String && saved.isNotEmpty ? saved : null;
   }
 
   /// Send the request. Returns the new job's post id.

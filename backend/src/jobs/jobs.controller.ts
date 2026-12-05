@@ -1,11 +1,11 @@
-import { Body, Controller, Get, GoneException, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, GoneException, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { IsString, IsUUID } from 'class-validator';
 import { JobsService } from './jobs.service';
 import { ServiceRecordsService } from './service-records.service';
 import { MarkCompleteDto } from './dto/mark-complete.dto';
 import { ApproveDto } from './dto/client-decision.dto';
 import { SelectProviderDto } from './dto/select-provider.dto';
-import { HireAgainAcceptDto, HireAgainCloseDto, HireAgainRequestDto } from './dto/hire-again.dto';
+import { HireAgainAcceptDto, HireAgainCloseDto, HireAgainRequestDto, ProviderLabelDto } from './dto/hire-again.dto';
 import { HireAgainService } from './hire-again.service';
 import { RateLimit } from '../common/rate-limit/rate-limit.decorator';
 import { Auth, Public } from '../common/auth/auth.decorator';
@@ -69,6 +69,31 @@ export class JobsController {
   @Auth('query.user_id')
   hireAgainOptions(@Query('user_id') userId: string, @Query('provider_id') providerId: string) {
     return this.hireAgain.options(userId, providerId);
+  }
+
+  /**
+   * My providers: the people the caller finished paid jobs with (with the
+   * last job, its price, and any request waiting), then the providers they
+   * saved but have not hired. Read-only.
+   */
+  @Get('my-providers')
+  @RateLimit('jobs:read')
+  // Names who the caller has hired and what they paid: the caller must BE user_id.
+  @Auth('query.user_id')
+  myProviders(@Query('user_id') userId: string) {
+    return this.hireAgain.myProviders(userId);
+  }
+
+  /**
+   * The caller's private label for a provider (migration 149). Seen only by
+   * the caller, beside the real name on My providers. Not restricted: it is a
+   * private note that reaches nobody.
+   */
+  @Put('provider-label')
+  @RateLimit('jobs:action')
+  @Auth('body.user_id')
+  setProviderLabel(@Body() dto: ProviderLabelDto) {
+    return this.hireAgain.setLabel(dto.user_id, dto.provider_id, dto.label);
   }
 
   /** The customer sends a new job straight to a provider they finished one with. */

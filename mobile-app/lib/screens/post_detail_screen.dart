@@ -263,12 +263,24 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       width: double.infinity,
       height: 52,
       child: ElevatedButton(
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => HireAgainScreen(providerId: _selectedProviderId!, options: options),
-          ),
-        ),
+        onPressed: () {
+          final providerId = _selectedProviderId!;
+          Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => HireAgainScreen(providerId: providerId, options: options),
+            ),
+          ).then((_) {
+            // A request sent from there is now waiting: ask again, so this
+            // button gives way instead of offering a second one (seen on the
+            // S20+: the old job still said "Hire again" after sending).
+            if (!mounted) return;
+            final uid = context.read<AuthProvider>().currentUserId ?? '';
+            if (uid.isEmpty) return;
+            setState(() => _hireOptions = null);
+            _loadHireOptions(uid, providerId);
+          });
+        },
         child: Text(name == null ? 'Hire again' : 'Hire $name again'),
       ),
     );

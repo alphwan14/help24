@@ -11,7 +11,8 @@ import {
 import { SupabaseService } from '../supabase/supabase.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { JobsService } from './jobs.service';
-import { JobTogether, lastJobTogether } from '../mpesa/repeat-hire';
+import { COMPLETED_PAYMENT_STATUSES, JobTogether, lastJobTogether } from '../mpesa/repeat-hire';
+import { isMissingTable } from '../mpesa/advance';
 import {
   HIRE_AGAIN_KEY,
   HIRE_AGAIN_LIMITS,
@@ -20,9 +21,22 @@ import {
   HireAgainMarker,
   HireAgainState,
   HireAgainUrgency,
+  PROVIDER_LABEL_MAX,
   hireAgainState,
   readHireAgainMarker,
 } from './hire-again';
+
+/** How many of a customer's jobs My providers looks through. */
+const MY_PROVIDERS_POSTS_SCANNED = 300;
+
+export interface MyProvider {
+  provider_id: string;
+  name: string | null;
+  avatar_url: string | null;
+  profession: string | null;
+  /** The customer's own private label (migration 149); shown beside name, never instead. */
+  label?: string | null;
+}
 
 /** Transaction states that mean money is on its way in or already held. */
 const LIVE_PAYMENT_STATUSES = ['pending', 'paid', 'payout_pending', 'released', 'disputed'];
@@ -85,6 +99,194 @@ export class HireAgainService {
       last_job: { ...shown, provider_name: providerName || null },
       pending_post_id: pending,
     };
+  }
+
+  // ── My providers ───────────────────────────────────────────────────────────
+
+  /**
+   * The customer's people: every provider they finished a paid job with
+   * (most recent first, with how many jobs, the last one and its price, and
+   * any request still waiting), then the providers they saved but have not
+   * hired yet. The in-app version of the fundi's number saved in a phone.
+   *
+   * "Finished" is the same rule as the repeat fee (repeat-hire.ts): a
+   * `payout_pending` or `released` payment by this customer.
+   */
+  async myProviders(clientId: string): Promise<{
+    hired: Array<MyProvider & {
+      jobs_together: number;
+      last_job: { post_id: string; title: string; amount: number; paid_at: string };
+      pending_post_id: string | null;
+    }>;
+    saved: MyProvider[];
+  }> {
+    if (!clientId) throw new BadRequestException('user_id is required.');
+
+    const { data: posts, error: postsErr } = await this.supabase.client
+      .from('posts')
+      .select('id, title, selected_provider_id')
+      .eq('author_user_id', clientId)
+      .not('selected_provider_id', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(MY_PROVIDERS_POSTS_SCANNED);
+    if (postsErr) throw new ServiceUnavailableException('Could not load your providers. Try again shortly.');
+    const postById = new Map((posts ?? []).map((p) => [p.id as string, p]));
+
+    // Finished jobs, newest first, grouped by provider.
+    const hiredById = new Map<string, { count: number; last: { post_id: string; title: string; amount: number; paid_at: string } }>();
+    if (postById.size > 0) {
+      const { data: txs, error: txErr } = await this.supabase.client
+        .from('transactions')
+        .select('post_id, amount, created_at')
+        .in('post_id', [...postById.keys()])
+        .eq('buyer_user_id', clientId)
+        .in('status', [...COMPLETED_PAYMENT_STATUSES])
+        .order('created_at', { ascending: false });
+      if (txErr) throw new ServiceUnavailableException('Could not load your providers. Try again shortly.');
+      for (const tx of txs ?? []) {
+        const post = postById.get(tx.post_id as string);
+        const providerId = (post?.selected_provider_id as string | null) ?? '';
+        if (!post || !providerId || providerId === clientId) continue;
+        const seen = hiredById.get(providerId);
+        if (seen) {
+          seen.count += 1;
+        } else {
+          hiredById.set(providerId, {
+            count: 1,
+            last: { post_id: post.id as string, title: (post.title as string) ?? '', amount: Number(tx.amount), paid_at: tx.created_at as string },
+          });
+        }
+      }
+    }
+
+    // Requests still waiting for an answer, per provider.
+    const pendingByProvider = new Map<string, string>();
+    const { data: open, error: openErr } = await this.supabase.client
+      .from('posts')
+      .select('id, attributes, selected_provider_id')
+      .eq('author_user_id', clientId)
+      .eq('status', 'assigned')
+      .not(`attributes->${HIRE_AGAIN_KEY}`, 'is', null)
+      .limit(50);
+    if (openErr) throw new ServiceUnavailableException('Could not load your providers. Try again shortly.');
+    const waiting = (open ?? []).filter((p) => {
+      const m = readHireAgainMarker(p.attributes);
+      return m && !m.closed;
+    });
+    if (waiting.length > 0) {
+      const { data: apps, error: appsErr } = await this.supabase.client
+        .from('applications')
+        .select('post_id, applicant_user_id')
+        .in('post_id', waiting.map((p) => p.id as string));
+      if (appsErr) throw new ServiceUnavailableException('Could not load your providers. Try again shortly.');
+      const answered = new Set((apps ?? []).map((a) => `${a.post_id as string}|${a.applicant_user_id as string}`));
+      for (const p of waiting) {
+        const providerId = p.selected_provider_id as string;
+        if (!answered.has(`${p.id as string}|${providerId}`) && !pendingByProvider.has(providerId)) {
+          pendingByProvider.set(providerId, p.id as string);
+        }
+      }
+    }
+
+    // Saved providers (the shortlist), newest first.
+    const { data: savedRows, error: savedErr } = await this.supabase.client
+      .from('saved_items')
+      .select('item_id')
+      .eq('user_id', clientId)
+      .eq('item_type', 'provider')
+      .order('created_at', { ascending: false });
+    if (savedErr) this.logger.warn(`[MY_PROVIDERS] saved_items unreadable: ${savedErr.message}`);
+    const savedIds = [...new Set((savedRows ?? []).map((r) => r.item_id as string).filter((id) => !!id && id !== clientId))];
+
+    const ids = [...new Set([...hiredById.keys(), ...savedIds])];
+    const [profiles, labels] = await Promise.all([this.profilesOf(ids), this.labelsOf(clientId)]);
+    for (const [id, label] of labels) {
+      const p = profiles.get(id);
+      if (p) p.label = label;
+    }
+
+    const hired = [...hiredById.entries()]
+      .filter(([id]) => profiles.has(id)) // gone from Help24: nobody to hire
+      .sort(([, a], [, b]) => b.last.paid_at.localeCompare(a.last.paid_at))
+      .map(([id, h]) => ({
+        ...profiles.get(id)!,
+        jobs_together: h.count,
+        last_job: h.last,
+        pending_post_id: pendingByProvider.get(id) ?? null,
+      }));
+    const saved = savedIds.filter((id) => !hiredById.has(id) && profiles.has(id)).map((id) => profiles.get(id)!);
+    return { hired, saved };
+  }
+
+  /**
+   * The customer's private label for a provider (migration 149), shown beside
+   * the real name on My providers and nowhere else. An empty label clears it.
+   * Only ever read back to the customer who wrote it.
+   */
+  async setLabel(clientId: string, providerId: string, label: string | null | undefined): Promise<{ label: string | null }> {
+    if (!clientId || !providerId) throw new BadRequestException('user_id and provider_id are required.');
+    if (clientId === providerId) throw new BadRequestException('You cannot label yourself.');
+    const text = (label ?? '').trim().replace(/\s+/g, ' ');
+    if (text.length > PROVIDER_LABEL_MAX) {
+      throw new BadRequestException(`Keep the name under ${PROVIDER_LABEL_MAX} characters.`);
+    }
+    if (!text) {
+      const { error } = await this.supabase.client
+        .from('provider_labels')
+        .delete()
+        .eq('user_id', clientId)
+        .eq('provider_id', providerId);
+      if (error) throw new ServiceUnavailableException('Could not save the name. Try again.');
+      return { label: null };
+    }
+    const { error } = await this.supabase.client
+      .from('provider_labels')
+      .upsert(
+        { user_id: clientId, provider_id: providerId, label: text, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id,provider_id' },
+      );
+    if (error) {
+      this.logger.warn(`[PROVIDER_LABEL] save failed: ${error.message}`);
+      // 23503: the provider is not a member (foreign key).
+      if (error.code === '23503') throw new NotFoundException('This provider is no longer on Help24.');
+      throw new ServiceUnavailableException('Could not save the name. Try again.');
+    }
+    return { label: text };
+  }
+
+  /** provider_id → label, for this customer only. No table yet: no labels. */
+  private async labelsOf(clientId: string): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const { data, error } = await this.supabase.client
+      .from('provider_labels')
+      .select('provider_id, label')
+      .eq('user_id', clientId);
+    if (error) {
+      if (!isMissingTable(error)) this.logger.warn(`[MY_PROVIDERS] provider_labels unreadable: ${error.message}`);
+      return out;
+    }
+    for (const row of data ?? []) out.set(row.provider_id as string, row.label as string);
+    return out;
+  }
+
+  private async profilesOf(ids: string[]): Promise<Map<string, MyProvider>> {
+    const out = new Map<string, MyProvider>();
+    if (ids.length === 0) return out;
+    const { data, error } = await this.supabase.client
+      .from('public_profiles')
+      .select('id, name, avatar_url, profession')
+      .in('id', ids);
+    if (error) throw new ServiceUnavailableException('Could not load your providers. Try again shortly.');
+    for (const row of data ?? []) {
+      const name = ((row.name as string | null) ?? '').trim();
+      out.set(row.id as string, {
+        provider_id: row.id as string,
+        name: name || null,
+        avatar_url: (row.avatar_url as string | null) || null,
+        profession: ((row.profession as string | null) ?? '').trim() || null,
+      });
+    }
+    return out;
   }
 
   // ── Customer: send the request ─────────────────────────────────────────────

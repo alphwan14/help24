@@ -74,5 +74,8 @@ export const HIRE_AGAIN_LIMITS = {
   descriptionMax: 2_000,
 } as const;
 
+/** Longest private label for a provider, in characters (migration 149 checks the same). */
+export const PROVIDER_LABEL_MAX = 60;
+
 export const HIRE_AGAIN_URGENCIES = ['urgent', 'soon', 'flexible'] as const;
 export type HireAgainUrgency = (typeof HIRE_AGAIN_URGENCIES)[number];
