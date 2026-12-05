@@ -5964,6 +5964,24 @@ CREATE TABLE IF NOT EXISTS "public"."promotion_settings" (
 ALTER TABLE "public"."promotion_settings" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."provider_labels" (
+    "user_id" "text" NOT NULL,
+    "provider_id" "text" NOT NULL,
+    "label" "text" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "provider_labels_label_length" CHECK ((("char_length"("btrim"("label")) >= 1) AND ("char_length"("btrim"("label")) <= 60))),
+    CONSTRAINT "provider_labels_not_self" CHECK (("user_id" <> "provider_id"))
+);
+
+
+ALTER TABLE "public"."provider_labels" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."provider_labels" IS 'A customer''s private label for a provider (My providers). Seen only by user_id; shown beside the provider''s real name, never instead of it. Backend-only (service_role).';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."provider_reputation" (
     "provider_id" "text" NOT NULL,
     "avg_rating" double precision DEFAULT 0 NOT NULL,
@@ -6833,6 +6851,11 @@ ALTER TABLE ONLY "public"."promotion_payments"
 
 ALTER TABLE ONLY "public"."promotion_settings"
     ADD CONSTRAINT "promotion_settings_pkey" PRIMARY KEY ("key");
+
+
+
+ALTER TABLE ONLY "public"."provider_labels"
+    ADD CONSTRAINT "provider_labels_pkey" PRIMARY KEY ("user_id", "provider_id");
 
 
 
@@ -8399,6 +8422,16 @@ ALTER TABLE ONLY "public"."promotion_payments"
 
 
 
+ALTER TABLE ONLY "public"."provider_labels"
+    ADD CONSTRAINT "provider_labels_provider_id_fkey" FOREIGN KEY ("provider_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."provider_labels"
+    ADD CONSTRAINT "provider_labels_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "public"."provider_reputation"
     ADD CONSTRAINT "provider_reputation_provider_id_fkey" FOREIGN KEY ("provider_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
 
@@ -8828,6 +8861,9 @@ ALTER TABLE "public"."promotion_settings" ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "promotion_settings_service_role" ON "public"."promotion_settings" TO "service_role" USING (true) WITH CHECK (true);
 
+
+
+ALTER TABLE "public"."provider_labels" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."provider_reputation" ENABLE ROW LEVEL SECURITY;
@@ -9794,6 +9830,10 @@ GRANT ALL ON TABLE "public"."promotion_payments" TO "service_role";
 
 
 GRANT ALL ON TABLE "public"."promotion_settings" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."provider_labels" TO "service_role";
 
 
 

@@ -6,6 +6,8 @@ import '../services/saved_service.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
+import '../utils/action_feedback.dart';
+import '../utils/error_mapper.dart';
 import '../utils/format_utils.dart';
 import '../utils/photo_urls.dart';
 import '../utils/time_utils.dart';
@@ -71,6 +73,30 @@ class _MyProvidersScreenState extends State<MyProvidersScreen> {
     if (mounted) _load();
   }
 
+  /// Your own name for a provider. Private to you; their real name still
+  /// shows on every row and everywhere else in the app.
+  Future<void> _rename(MyProvider p) async {
+    final label = await showDialog<String>(
+      context: context,
+      builder: (_) => _LabelDialog(provider: p),
+    );
+    if (label == null || !mounted) return; // cancelled
+    try {
+      await HireAgainService.setLabel(userId: widget.userId, providerId: p.providerId, label: label);
+      if (!mounted) return;
+      ActionFeedback.success(context, label.trim().isEmpty ? 'Name removed.' : 'Saved. Only you see this name.');
+      _load();
+    } on HireAgainException catch (e) {
+      if (!mounted) return;
+      final authored = e.userMessage;
+      if (authored != null) {
+        ActionFeedback.info(context, authored);
+      } else {
+        ActionFeedback.failure(context, e, context_: ErrorContext.save);
+      }
+    }
+  }
+
   Future<void> _openPending(String postId) async {
     final post = await PostService.getPostById(postId).catchError((Object _) => null);
     if (post == null || !mounted) return;
@@ -117,6 +143,7 @@ class _MyProvidersScreenState extends State<MyProvidersScreen> {
             const SizedBox(height: AppSpace.sm),
             for (final p in data.hired) _HiredRow(
               provider: p,
+              onRename: () => _rename(p),
               onOpen: () => _open(ProviderProfileScreen(providerId: p.providerId, initialName: p.name, initialAvatarUrl: p.avatarUrl, initialProfession: p.profession)),
               onHireAgain: () => p.pendingPostId != null
                   ? _openPending(p.pendingPostId!)
@@ -129,6 +156,7 @@ class _MyProvidersScreenState extends State<MyProvidersScreen> {
             const SizedBox(height: AppSpace.sm),
             for (final p in data.saved) _SavedRow(
               provider: p,
+              onRename: () => _rename(p),
               userId: widget.userId,
               onOpen: () => _open(ProviderProfileScreen(providerId: p.providerId, initialName: p.name, initialAvatarUrl: p.avatarUrl, initialProfession: p.profession)),
             ),
@@ -140,15 +168,25 @@ class _MyProvidersScreenState extends State<MyProvidersScreen> {
 }
 
 /// Avatar, name and profession: the same head on both kinds of row.
+///
+/// With a private label, the label is the first line and the REAL name is
+/// always the second ("Kamau, fundi wa maji" / "Kamau Njoroge · Plumber"):
+/// beside, never instead, so nobody is confused about who someone is.
 class _Who extends StatelessWidget {
   final MyProvider provider;
+  final VoidCallback onRename;
   final Widget? below;
-  const _Who({required this.provider, this.below});
+  const _Who({required this.provider, required this.onRename, this.below});
 
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
     final avatar = provider.avatarUrl;
+    final label = provider.label;
+    final second = [
+      if (label != null) provider.displayName,
+      if (provider.profession != null) provider.profession!,
+    ].join(' · ');
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -166,12 +204,24 @@ class _Who extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(provider.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: c.contentPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
-              if (provider.profession != null)
-                Text(provider.profession!,
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(label ?? provider.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: c.contentPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
+                  ),
+                  IconButton(
+                    tooltip: label == null ? 'Add your own name for them' : 'Change your name for them',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(AppIcons.edit, size: 16, color: c.contentTertiary),
+                    onPressed: onRename,
+                  ),
+                ],
+              ),
+              if (second.isNotEmpty)
+                Text(second,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: c.contentSecondary, fontSize: 13)),
@@ -184,11 +234,68 @@ class _Who extends StatelessWidget {
   }
 }
 
+/// "Your name for them": private, short, and clearable.
+class _LabelDialog extends StatefulWidget {
+  final MyProvider provider;
+  const _LabelDialog({required this.provider});
+
+  @override
+  State<_LabelDialog> createState() => _LabelDialogState();
+}
+
+class _LabelDialogState extends State<_LabelDialog> {
+  late final TextEditingController _text = TextEditingController(text: widget.provider.label ?? '');
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.of(context);
+    final hasLabel = widget.provider.label != null;
+    return AlertDialog(
+      title: const Text('Your name for them'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Only you see this. ${widget.provider.displayName} still shows under it, '
+            'and everywhere else in Help24.',
+            style: TextStyle(color: c.contentSecondary, fontSize: 13.5, height: 1.45),
+          ),
+          const SizedBox(height: AppSpace.md),
+          TextField(
+            controller: _text,
+            autofocus: true,
+            maxLength: 60,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(hintText: 'For example: Kamau, fundi wa maji'),
+          ),
+        ],
+      ),
+      actions: [
+        if (hasLabel)
+          TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('Remove')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _text.text.trim()),
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
 class _HiredRow extends StatelessWidget {
   final MyProvider provider;
   final VoidCallback onOpen;
   final VoidCallback onHireAgain;
-  const _HiredRow({required this.provider, required this.onOpen, required this.onHireAgain});
+  final VoidCallback onRename;
+  const _HiredRow({required this.provider, required this.onOpen, required this.onHireAgain, required this.onRename});
 
   @override
   Widget build(BuildContext context) {
@@ -209,6 +316,7 @@ class _HiredRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpace.md),
         child: _Who(
           provider: provider,
+          onRename: onRename,
           below: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -233,7 +341,8 @@ class _SavedRow extends StatelessWidget {
   final MyProvider provider;
   final String userId;
   final VoidCallback onOpen;
-  const _SavedRow({required this.provider, required this.userId, required this.onOpen});
+  final VoidCallback onRename;
+  const _SavedRow({required this.provider, required this.userId, required this.onOpen, required this.onRename});
 
   @override
   Widget build(BuildContext context) {
@@ -244,7 +353,7 @@ class _SavedRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppSpace.md),
         child: Row(
           children: [
-            Expanded(child: _Who(provider: provider)),
+            Expanded(child: _Who(provider: provider, onRename: onRename)),
             IconButton(
               tooltip: 'Message',
               icon: const Icon(AppIcons.chat, color: AppTheme.primaryAccent, size: 20),

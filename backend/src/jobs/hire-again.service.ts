@@ -12,6 +12,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { JobsService } from './jobs.service';
 import { COMPLETED_PAYMENT_STATUSES, JobTogether, lastJobTogether } from '../mpesa/repeat-hire';
+import { isMissingTable } from '../mpesa/advance';
 import {
   HIRE_AGAIN_KEY,
   HIRE_AGAIN_LIMITS,
@@ -20,6 +21,7 @@ import {
   HireAgainMarker,
   HireAgainState,
   HireAgainUrgency,
+  PROVIDER_LABEL_MAX,
   hireAgainState,
   readHireAgainMarker,
 } from './hire-again';
@@ -32,6 +34,8 @@ export interface MyProvider {
   name: string | null;
   avatar_url: string | null;
   profession: string | null;
+  /** The customer's own private label (migration 149); shown beside name, never instead. */
+  label?: string | null;
 }
 
 /** Transaction states that mean money is on its way in or already held. */
@@ -195,7 +199,11 @@ export class HireAgainService {
     const savedIds = [...new Set((savedRows ?? []).map((r) => r.item_id as string).filter((id) => !!id && id !== clientId))];
 
     const ids = [...new Set([...hiredById.keys(), ...savedIds])];
-    const profiles = await this.profilesOf(ids);
+    const [profiles, labels] = await Promise.all([this.profilesOf(ids), this.labelsOf(clientId)]);
+    for (const [id, label] of labels) {
+      const p = profiles.get(id);
+      if (p) p.label = label;
+    }
 
     const hired = [...hiredById.entries()]
       .filter(([id]) => profiles.has(id)) // gone from Help24: nobody to hire
@@ -208,6 +216,57 @@ export class HireAgainService {
       }));
     const saved = savedIds.filter((id) => !hiredById.has(id) && profiles.has(id)).map((id) => profiles.get(id)!);
     return { hired, saved };
+  }
+
+  /**
+   * The customer's private label for a provider (migration 149), shown beside
+   * the real name on My providers and nowhere else. An empty label clears it.
+   * Only ever read back to the customer who wrote it.
+   */
+  async setLabel(clientId: string, providerId: string, label: string | null | undefined): Promise<{ label: string | null }> {
+    if (!clientId || !providerId) throw new BadRequestException('user_id and provider_id are required.');
+    if (clientId === providerId) throw new BadRequestException('You cannot label yourself.');
+    const text = (label ?? '').trim().replace(/\s+/g, ' ');
+    if (text.length > PROVIDER_LABEL_MAX) {
+      throw new BadRequestException(`Keep the name under ${PROVIDER_LABEL_MAX} characters.`);
+    }
+    if (!text) {
+      const { error } = await this.supabase.client
+        .from('provider_labels')
+        .delete()
+        .eq('user_id', clientId)
+        .eq('provider_id', providerId);
+      if (error) throw new ServiceUnavailableException('Could not save the name. Try again.');
+      return { label: null };
+    }
+    const { error } = await this.supabase.client
+      .from('provider_labels')
+      .upsert(
+        { user_id: clientId, provider_id: providerId, label: text, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id,provider_id' },
+      );
+    if (error) {
+      this.logger.warn(`[PROVIDER_LABEL] save failed: ${error.message}`);
+      // 23503: the provider is not a member (foreign key).
+      if (error.code === '23503') throw new NotFoundException('This provider is no longer on Help24.');
+      throw new ServiceUnavailableException('Could not save the name. Try again.');
+    }
+    return { label: text };
+  }
+
+  /** provider_id → label, for this customer only. No table yet: no labels. */
+  private async labelsOf(clientId: string): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const { data, error } = await this.supabase.client
+      .from('provider_labels')
+      .select('provider_id, label')
+      .eq('user_id', clientId);
+    if (error) {
+      if (!isMissingTable(error)) this.logger.warn(`[MY_PROVIDERS] provider_labels unreadable: ${error.message}`);
+      return out;
+    }
+    for (const row of data ?? []) out.set(row.provider_id as string, row.label as string);
+    return out;
   }
 
   private async profilesOf(ids: string[]): Promise<Map<string, MyProvider>> {

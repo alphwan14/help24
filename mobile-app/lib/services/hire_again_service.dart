@@ -80,6 +80,10 @@ class MyProvider {
   final String? avatarUrl;
   final String? profession;
 
+  /// The customer's own private label ("Kamau, fundi wa maji"). Only they see
+  /// it, and it is always shown BESIDE the real name, never instead of it.
+  final String? label;
+
   /// Hired only: how many finished jobs together, and the last one.
   final int jobsTogether;
   final String? lastJobPostId;
@@ -95,6 +99,7 @@ class MyProvider {
     this.name,
     this.avatarUrl,
     this.profession,
+    this.label,
     this.jobsTogether = 0,
     this.lastJobPostId,
     this.lastJobTitle,
@@ -114,6 +119,7 @@ class MyProvider {
       name: s(j['name']),
       avatarUrl: s(j['avatar_url']),
       profession: s(j['profession']),
+      label: s(j['label']),
       jobsTogether: (j['jobs_together'] as num?)?.toInt() ?? 0,
       lastJobPostId: s(last?['post_id']),
       lastJobTitle: s(last?['title']),
@@ -194,6 +200,23 @@ class HireAgainService {
         .replace(queryParameters: {'user_id': userId});
     final response = await _send(() => api.get(uri));
     return MyProviders.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  /// The caller's private label for a provider; empty clears it. Returns the
+  /// saved label, or null when cleared.
+  static Future<String?> setLabel({
+    required String userId,
+    required String providerId,
+    required String label,
+  }) async {
+    final response = await _send(() => api.put(
+          Uri.parse('${ApiConfig.baseUrl}/jobs/provider-label'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'user_id': userId, 'provider_id': providerId, 'label': label.trim()}),
+        ));
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    final saved = json['label'];
+    return saved is String && saved.isNotEmpty ? saved : null;
   }
 
   /// Send the request. Returns the new job's post id.

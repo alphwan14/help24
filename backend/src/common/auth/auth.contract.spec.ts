@@ -211,6 +211,7 @@ describe('auth contract — money and third-party-impact routes are protected', 
     ['JobsController', 'closeHireAgain'],
     // Who the caller hired and what they paid.
     ['JobsController', 'myProviders'],
+    ['JobsController', 'setProviderLabel'],
     ['MpesaController', 'initiatePayment'],
     // Answers whether the caller hired this provider before.
     ['MpesaController', 'paymentQuote'],

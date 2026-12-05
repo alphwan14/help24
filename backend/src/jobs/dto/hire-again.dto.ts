@@ -1,5 +1,5 @@
 import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min } from 'class-validator';
-import { HIRE_AGAIN_LIMITS, HIRE_AGAIN_URGENCIES, HireAgainUrgency } from '../hire-again';
+import { HIRE_AGAIN_LIMITS, HIRE_AGAIN_URGENCIES, HireAgainUrgency, PROVIDER_LABEL_MAX } from '../hire-again';
 
 /** POST /jobs/hire-again: the customer sends a new job to a provider they finished one with. */
 export class HireAgainRequestDto {
@@ -42,6 +42,23 @@ export class HireAgainAcceptDto {
   @Min(HIRE_AGAIN_LIMITS.minPrice)
   @Max(HIRE_AGAIN_LIMITS.maxPrice)
   price?: number;
+}
+
+/** PUT /jobs/provider-label: the customer's private label for a provider; empty clears it. */
+export class ProviderLabelDto {
+  /** Firebase UID of the customer. The caller; bound by @Auth. */
+  @IsString()
+  @IsNotEmpty()
+  user_id!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  provider_id!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(PROVIDER_LABEL_MAX)
+  label?: string;
 }
 
 /** POST /jobs/:postId/hire-again/close: the provider declines, or the customer withdraws. */

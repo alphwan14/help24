@@ -17,8 +17,8 @@ const ACHIENG = 'u_achieng'; // hired once, in November; also saved
 const OTIENO = 'u_otieno'; // saved only
 const GONE = 'u_gone'; // hired, account deleted
 
-function build() {
-  const { supabase } = fakeSupabase((call: Call) => {
+function build(opts: { labelsMissing?: boolean } = {}) {
+  const { supabase, calls } = fakeSupabase((call: Call) => {
     const eq = (k: string, v: unknown) => call.ops.some(([op, a]) => op === 'eq' && a[0] === k && a[1] === v);
     if (call.table === 'posts' && eq('status', 'assigned')) {
       return {
@@ -54,6 +54,11 @@ function build() {
     }
     if (call.table === 'applications') return { data: [{ post_id: 'req-a', applicant_user_id: ACHIENG }] };
     if (call.table === 'saved_items') return { data: [{ item_id: OTIENO }, { item_id: ACHIENG }] };
+    if (call.table === 'provider_labels') {
+      if (opts.labelsMissing) return { error: { code: 'PGRST205', message: 'Could not find the table' } };
+      if (call.ops.some(([op]) => op === 'upsert' || op === 'delete')) return { data: null };
+      return { data: [{ provider_id: KAMAU, label: 'Kamau fundi wa maji' }] };
+    }
     if (call.table === 'public_profiles') {
       return {
         data: [
@@ -65,11 +70,12 @@ function build() {
     }
     return { data: null };
   });
-  return new HireAgainService(
+  const service = new HireAgainService(
     supabase,
     { send: jest.fn() } as unknown as NotificationsService,
     { requireVettedProvider: jest.fn() } as unknown as JobsService,
   );
+  return Object.assign(service, { calls });
 }
 
 beforeEach(() => {
@@ -101,5 +107,41 @@ describe('HireAgainService.myProviders', () => {
   it('lists saved providers not already hired, and only once', async () => {
     const out = await build().myProviders(ME);
     expect(out.saved).toEqual([{ provider_id: OTIENO, name: 'Otieno', avatar_url: null, profession: null }]);
+  });
+
+  it('returns the customer\'s private label beside the real name', async () => {
+    const out = await build().myProviders(ME);
+    expect(out.hired[0]).toMatchObject({ name: 'Kamau', label: 'Kamau fundi wa maji' });
+    expect(out.hired[1].label).toBeUndefined();
+  });
+
+  it('still lists everyone before migration 149 is applied', async () => {
+    const out = await build({ labelsMissing: true }).myProviders(ME);
+    expect(out.hired).toHaveLength(2);
+    expect(out.hired[0].label).toBeUndefined();
+  });
+});
+
+describe('HireAgainService.setLabel', () => {
+  const writes = (s: ReturnType<typeof build>, op: string) =>
+    s.calls.filter((c) => c.table === 'provider_labels' && c.ops.some(([o]) => o === op));
+
+  it('saves a tidied label for the caller only', async () => {
+    const s = build();
+    await expect(s.setLabel(ME, KAMAU, '  Kamau   fundi wa maji ')).resolves.toEqual({ label: 'Kamau fundi wa maji' });
+    const row = writes(s, 'upsert')[0].ops.find(([o]) => o === 'upsert')![1][0];
+    expect(row).toMatchObject({ user_id: ME, provider_id: KAMAU, label: 'Kamau fundi wa maji' });
+  });
+
+  it('an empty label clears it', async () => {
+    const s = build();
+    await expect(s.setLabel(ME, KAMAU, '   ')).resolves.toEqual({ label: null });
+    expect(writes(s, 'delete')).toHaveLength(1);
+    expect(writes(s, 'upsert')).toHaveLength(0);
+  });
+
+  it('refuses a label that is too long, or for yourself', async () => {
+    await expect(build().setLabel(ME, KAMAU, 'x'.repeat(61))).rejects.toMatchObject({ status: 400 });
+    await expect(build().setLabel(ME, ME, 'me')).rejects.toMatchObject({ status: 400 });
   });
 });
