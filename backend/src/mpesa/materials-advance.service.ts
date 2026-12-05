@@ -17,7 +17,8 @@ import { PayoutAuditService } from '../payouts/payout-audit.service';
 import { explainFailure } from '../payouts/payout-destination.resolver';
 import { normalizeMsisdn } from '../common/phone/msisdn';
 import { B2cNotSentError, DarajaService } from './daraja.service';
-import { calculateFee } from './fee';
+import { quoteFee } from './fee';
+import { lastJobTogether } from './repeat-hire';
 import {
   ADVANCE_MIN_JOB_KES,
   ADVANCE_PERCENT,
@@ -162,7 +163,10 @@ export class MaterialsAdvanceService {
       jobAmount,
       providerIdVerified: providerId ? await this.providerIdVerified(providerId) : false,
     });
-    const fee = jobAmount >= 100 ? calculateFee(jobAmount) : 0;
+    // Same fee initiatePayment charges: a repeat job with this provider pays
+    // Help24's M-Pesa cost instead of 5% (fee.ts quoteFee).
+    const repeat = providerId ? (await lastJobTogether(this.supabase, userId, providerId, { excludePostId: postId })) !== null : false;
+    const fee = jobAmount >= 100 ? quoteFee(jobAmount, { repeat }).fee : 0;
     return {
       available: verdict.eligible,
       reason: verdict.reason,

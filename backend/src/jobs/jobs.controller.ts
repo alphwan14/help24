@@ -5,6 +5,8 @@ import { ServiceRecordsService } from './service-records.service';
 import { MarkCompleteDto } from './dto/mark-complete.dto';
 import { ApproveDto } from './dto/client-decision.dto';
 import { SelectProviderDto } from './dto/select-provider.dto';
+import { HireAgainAcceptDto, HireAgainCloseDto, HireAgainRequestDto } from './dto/hire-again.dto';
+import { HireAgainService } from './hire-again.service';
 import { RateLimit } from '../common/rate-limit/rate-limit.decorator';
 import { Auth, Public } from '../common/auth/auth.decorator';
 import { Restrict } from '../moderation/restrict.decorator';
@@ -22,6 +24,7 @@ export class JobsController {
   constructor(
     private readonly jobs: JobsService,
     private readonly serviceRecords: ServiceRecordsService,
+    private readonly hireAgain: HireAgainService,
   ) {}
 
   /** Called by mobile app after a provider submits an application — notifies the post author. */
@@ -51,6 +54,54 @@ export class JobsController {
   @Restrict('hire')
   selectProvider(@Body() dto: SelectProviderDto) {
     return this.jobs.selectProvider(dto);
+  }
+
+  // ── Hire again ─────────────────────────────────────────────────────────────
+
+  /**
+   * Can the caller hire this provider again, and with what (last job, last
+   * price, any request still waiting). Shows the button; writes nothing.
+   */
+  @Get('hire-again/options')
+  @RateLimit('jobs:read')
+  // The answer is about the caller's own past jobs, so the caller must BE
+  // user_id, not merely be signed in.
+  @Auth('query.user_id')
+  hireAgainOptions(@Query('user_id') userId: string, @Query('provider_id') providerId: string) {
+    return this.hireAgain.options(userId, providerId);
+  }
+
+  /** The customer sends a new job straight to a provider they finished one with. */
+  @Post('hire-again')
+  @RateLimit('jobs:action')
+  // Bind the customer only. The provider comes from the customer's own earlier
+  // job, never from the body, so nobody can be named as the recipient.
+  @Auth('body.client_user_id')
+  @Restrict('hire')
+  requestHireAgain(@Body() dto: HireAgainRequestDto) {
+    return this.hireAgain.request(dto);
+  }
+
+  /** The provider accepts a Hire again request, which makes it payable. */
+  @Post(':postId/hire-again/accept')
+  @RateLimit('jobs:action')
+  @Auth('body.provider_user_id')
+  // Accepting is applying for the job, so the same restriction closes it.
+  @Restrict('apply')
+  acceptHireAgain(@Param('postId') postId: string, @Body() dto: HireAgainAcceptDto) {
+    return this.hireAgain.accept(postId, dto.provider_user_id, dto.price);
+  }
+
+  /**
+   * The provider declines, or the customer withdraws, before anyone has paid.
+   * Deliberately NOT restricted: backing out of a request creates nothing, and
+   * a restriction must never leave a member stuck in a job they cannot leave.
+   */
+  @Post(':postId/hire-again/close')
+  @RateLimit('jobs:action')
+  @Auth('body.user_id')
+  closeHireAgain(@Param('postId') postId: string, @Body() dto: HireAgainCloseDto) {
+    return this.hireAgain.close(postId, dto.user_id);
   }
 
   /** Provider marks the job as done — creates a completion request. */

@@ -18,6 +18,7 @@ import { deriveSettlementState } from './settlement-state';
 import { AdvanceRow, advancePaidOut, canRelease, isMissingTable } from '../mpesa/advance';
 import { autoApproveDeadline, autoApproveHours } from './auto-approval';
 import { POST_IMAGES_BUCKET, postPhotoPaths } from './post-photos';
+import { HireAgainState, hireAgainState, readHireAgainMarker } from './hire-again';
 
 @Injectable()
 export class JobsService {
@@ -35,8 +36,10 @@ export class JobsService {
    * Refuses to hire a provider who lacks the check the post's category needs
    * (categories.vetting_tier, migration 135). Fails CLOSED: if the check
    * cannot be read, nobody is hired for vetted work rather than anybody.
+   * Hire again (hire-again.service.ts) uses it too: a past job together does
+   * not stand in for a check the work needs now.
    */
-  private async requireVettedProvider(providerId: string, category: string | null): Promise<void> {
+  async requireVettedProvider(providerId: string, category: string | null): Promise<void> {
     if (!category) return;
     const { data: tier, error: tierErr } = await this.supabase.client.rpc('vetting_tier_for_category', {
       p_category: category,
@@ -462,7 +465,7 @@ export class JobsService {
 
     const { data: post } = await this.supabase.client
       .from('posts')
-      .select('id, title, price, status, author_user_id, selected_provider_id, created_at')
+      .select('id, title, price, status, author_user_id, selected_provider_id, created_at, attributes')
       .eq('id', postId)
       .single();
     if (!post) throw new NotFoundException(`Post ${postId} not found.`);
@@ -473,6 +476,31 @@ export class JobsService {
     const isProvider = providerId !== '' && userId === providerId;
     if (!isClient && !isProvider) {
       throw new ForbiddenException('Only the client or selected provider can view this job lifecycle.');
+    }
+
+    // Hire again (hire-again.ts): has the provider said yes yet? Their
+    // application is the yes. Null for every other job.
+    const hireMarker = readHireAgainMarker(post.attributes);
+    let hireAgain: { state: HireAgainState; provider_id: string; from_post_id: string; asked_at: string } | null = null;
+    if (hireMarker) {
+      let accepted = false;
+      if (!hireMarker.closed) {
+        const { data: app, error: appErr } = await this.supabase.client
+          .from('applications')
+          .select('id')
+          .eq('post_id', postId)
+          .eq('applicant_user_id', hireMarker.provider_id)
+          .limit(1)
+          .maybeSingle();
+        if (appErr) throw new ServiceUnavailableException('Could not load this job. Try again shortly.');
+        accepted = app != null;
+      }
+      hireAgain = {
+        state: hireAgainState({ marker: hireMarker, providerAccepted: accepted }),
+        provider_id: hireMarker.provider_id,
+        from_post_id: hireMarker.from_post_id,
+        asked_at: hireMarker.asked_at,
+      };
     }
 
     // Latest transaction + its escrow row.
@@ -653,6 +681,7 @@ export class JobsService {
         selected_provider_id: providerId || null,
       },
       viewer_role: isClient ? 'client' : 'provider',
+      hire_again: hireAgain,
       settlement,
       payment: tx
         ? {

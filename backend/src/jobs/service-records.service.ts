@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { deriveSettlementState, SettlementState } from './settlement-state';
+import { HireAgainMarker, HireAgainState, hireAgainState, readHireAgainMarker } from './hire-again';
 
 /**
  * Service Records — the READ layer over Help24's existing job constellation.
@@ -62,6 +63,8 @@ export interface ServiceRecordSummary {
   created_at: string | null;
   completed_at: string | null;
   settled_at: string | null;
+  /** Hire again requests only (hire-again.ts); null for every other job. */
+  hire_again_state: HireAgainState | null;
 }
 
 /** Transaction statuses for which money has demonstrably left the customer. */
@@ -115,7 +118,7 @@ export class ServiceRecordsService {
     let query = this.supabase.client
       .from('posts')
       .select(
-        'id, title, category, location, price, status, author_user_id, selected_provider_id, created_at, archived_at',
+        'id, title, category, location, price, status, author_user_id, selected_provider_id, created_at, archived_at, attributes',
       )
       .eq(ownerColumn, userId);
 
@@ -161,7 +164,10 @@ export class ServiceRecordsService {
     ]);
 
     const disputeIds = [...disputeByPost.values()].map((d) => d.id as string);
-    const decisionByDispute = await this.latestDecisionByDispute(disputeIds);
+    const [decisionByDispute, hireAgainByPost] = await Promise.all([
+      this.latestDecisionByDispute(disputeIds),
+      this.hireAgainStates(page),
+    ]);
 
     // ── Assemble ────────────────────────────────────────────────────────────
     const records: ServiceRecordSummary[] = page.map((post) => {
@@ -208,6 +214,7 @@ export class ServiceRecordsService {
         completed_at:
           completion?.status === 'approved' ? ((completion.reviewed_at as string | null) ?? null) : null,
         settled_at: (escrow?.released_at as string | null) ?? null,
+        hire_again_state: hireAgainByPost.get(postId) ?? null,
       };
     });
 
@@ -573,6 +580,35 @@ export class ServiceRecordsService {
     // Ascending, so the LAST row written for a dispute wins — matching
     // getLifecycle, which takes decisions[decisions.length - 1].
     for (const row of data ?? []) out.set(row.dispute_id as string, row as Record<string, unknown>);
+    return out;
+  }
+
+  /**
+   * Hire again state per post, for the rows that are Hire again requests. One
+   * applications query for the open ones, none when the page has none.
+   */
+  private async hireAgainStates(posts: Array<Record<string, unknown>>) {
+    const out = new Map<string, HireAgainState>();
+    const open: Array<{ postId: string; providerId: string; marker: HireAgainMarker }> = [];
+    for (const p of posts) {
+      const marker = readHireAgainMarker(p.attributes);
+      if (!marker) continue;
+      if (marker.closed) out.set(p.id as string, marker.closed);
+      else open.push({ postId: p.id as string, providerId: marker.provider_id, marker });
+    }
+    if (open.length === 0) return out;
+    const { data, error } = await this.supabase.client
+      .from('applications')
+      .select('post_id, applicant_user_id')
+      .in('post_id', open.map((o) => o.postId));
+    if (error) {
+      this.logger.error(`[SERVICE_RECORDS] hire-again applications query failed: ${error.message}`);
+      throw new InternalServerErrorException('Failed to load service history.');
+    }
+    const accepted = new Set((data ?? []).map((a) => `${a.post_id as string}|${a.applicant_user_id as string}`));
+    for (const o of open) {
+      out.set(o.postId, hireAgainState({ marker: o.marker, providerAccepted: accepted.has(`${o.postId}|${o.providerId}`) }));
+    }
     return out;
   }
 

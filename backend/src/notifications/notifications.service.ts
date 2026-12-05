@@ -29,6 +29,10 @@ export type NotificationType =
   | 'review_requested'           // client prompted to review after approval
   | 'review_received'            // provider notified a review arrived
   | 'job_cancelled'              // selected provider notified the client removed the job
+  // Hire again (jobs/hire-again.service.ts). data = { post_id, chat_id? }.
+  | 'hire_again_requested'       // provider: a past customer sent them a job
+  | 'hire_again_accepted'        // customer: the provider said yes; pay to start
+  | 'hire_again_declined'        // customer: the provider said no
   | 'promotion_payment_received' // promotion paid; campaign queued for review
   | 'promotion_live'             // campaign approved and now serving
   | 'promotion_rejected'         // moderation rejected the campaign
