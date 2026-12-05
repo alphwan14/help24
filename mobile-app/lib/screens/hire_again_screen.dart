@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
+import '../models/post_model.dart';
 import '../services/hire_again_service.dart';
 import '../services/interaction_tracker.dart';
 import '../services/post_service.dart';
@@ -12,6 +13,27 @@ import '../utils/error_mapper.dart';
 import '../utils/format_utils.dart';
 import '../utils/payment_utils.dart';
 import 'post_detail_screen.dart';
+
+/// Opens Hire again and, once a request is sent (or one is already waiting),
+/// the job it made. Completes only when the person comes back from both, so
+/// the caller can refresh then: after a send AND anything done on the job
+/// (withdraw, an answer). Every entry point uses this.
+///
+/// Found on the S20+ (2026-12-05): the form used to replace itself with the
+/// job, which ended the caller's wait at the send, so My providers still said
+/// "Request sent" after the request was withdrawn.
+Future<void> openHireAgain(
+  BuildContext context, {
+  required String providerId,
+  HireAgainOptions? options,
+}) async {
+  final navigator = Navigator.of(context);
+  final post = await navigator.push<PostModel>(
+    MaterialPageRoute(builder: (_) => HireAgainScreen(providerId: providerId, options: options)),
+  );
+  if (post == null) return;
+  await navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)));
+}
 
 /// Hire again: the same provider, a new job, filled in from the last one.
 ///
@@ -118,16 +140,12 @@ class _HireAgainScreenState extends State<HireAgainScreen> {
       );
       if (!mounted) return;
       ActionFeedback.success(context, "Sent to $_name. We'll tell you when they answer.");
-      // Land on the new job, where its state shows.
+      // Hand the new job back: openHireAgain opens it, where its state shows.
       final post = await PostService.getPostById(postId).catchError((Object _) => null);
       if (post != null) {
         InteractionTracker.instance.trackHire(post, providerUserId: widget.providerId);
-        await navigator.pushReplacement(
-          MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)),
-        );
-      } else if (mounted) {
-        navigator.pop(true);
       }
+      navigator.pop(post);
     } on HireAgainException catch (e) {
       if (!mounted) return;
       setState(() => _sending = false);
@@ -144,9 +162,7 @@ class _HireAgainScreenState extends State<HireAgainScreen> {
     final navigator = Navigator.of(context);
     final post = await PostService.getPostById(postId).catchError((Object _) => null);
     if (post == null) return;
-    await navigator.pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)),
-    );
+    navigator.pop(post);
   }
 
   @override

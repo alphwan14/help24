@@ -372,6 +372,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       case 'hire_again_requested':
       case 'hire_again_accepted':
       case 'hire_again_declined':
+      case 'hire_again_withdrawn':
         final hirePostId = n.postId;
         if (hirePostId != null) await _openListing(hirePostId);
         return;

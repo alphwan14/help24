@@ -42,6 +42,7 @@ const _backendTypes = <String>[
   'hire_again_requested',
   'hire_again_accepted',
   'hire_again_declined',
+  'hire_again_withdrawn',
   'promotion_payment_received',
   'promotion_live',
   'promotion_rejected',

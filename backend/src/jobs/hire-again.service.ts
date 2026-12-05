@@ -489,8 +489,10 @@ export class HireAgainService {
             data: { post_id: postId, ...(chatId ? { chat_id: chatId } : {}) },
           }
         : {
+            // Not job_cancelled: that opens the job's lifecycle, which the
+            // provider can no longer read once they are off the post.
             userId: marker.provider_id,
-            type: 'job_cancelled',
+            type: 'hire_again_withdrawn',
             title: 'Request withdrawn',
             body: `${name} withdrew "${post.title}".`,
             data: { post_id: postId, ...(chatId ? { chat_id: chatId } : {}) },

@@ -207,7 +207,7 @@ describe('HireAgainService.close', () => {
   it('the customer can withdraw, and the provider is told', async () => {
     const { service, send } = build({ request: waitingRequest() });
     await expect(service.close(NEW_POST, CLIENT)).resolves.toEqual({ closed: 'withdrawn' });
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ userId: PROVIDER, type: 'job_cancelled' }));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ userId: PROVIDER, type: 'hire_again_withdrawn' }));
   });
 
   it('refuses once the job has been paid for', async () => {

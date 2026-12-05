@@ -18,7 +18,7 @@ import { deriveSettlementState } from './settlement-state';
 import { AdvanceRow, advancePaidOut, canRelease, isMissingTable } from '../mpesa/advance';
 import { autoApproveDeadline, autoApproveHours } from './auto-approval';
 import { POST_IMAGES_BUCKET, postPhotoPaths } from './post-photos';
-import { HireAgainState, hireAgainState, readHireAgainMarker } from './hire-again';
+import { HIRE_AGAIN_KEY, HireAgainState, hireAgainState, readHireAgainMarker } from './hire-again';
 
 @Injectable()
 export class JobsService {
@@ -723,7 +723,7 @@ export class JobsService {
 
     const { data: post } = await this.supabase.client
       .from('posts')
-      .select('id, author_user_id, selected_provider_id, status, archived_at')
+      .select('id, author_user_id, selected_provider_id, status, archived_at, attributes')
       .eq('id', postId)
       .single();
     if (!post) throw new NotFoundException(`Post ${postId} not found.`);
@@ -818,16 +818,42 @@ export class JobsService {
     const cancelWorkflow = post.status === 'assigned' && !!providerId;
     if (cancelWorkflow) update.status = 'cancelled';
 
+    // Hire again (hire-again.ts): deleting the request before anyone paid is
+    // the customer withdrawing it, so it ends the same way Withdraw does: the
+    // provider comes off the post. A cancelled post that still names them
+    // counts against their completion rate (fn_recompute_provider_reputation),
+    // and they did nothing wrong. Found on the S20+ test, 2026-12-05.
+    const hireMarker = readHireAgainMarker(post.attributes);
+    if (cancelWorkflow && hireMarker && !hireMarker.closed) {
+      update.selected_provider_id = null;
+      update.attributes = {
+        ...((post.attributes as Record<string, unknown>) ?? {}),
+        [HIRE_AGAIN_KEY]: { ...hireMarker, closed: 'withdrawn', closed_at: now },
+      };
+    }
+
     await this.supabase.client.from('posts').update(update).eq('id', postId);
 
     if (cancelWorkflow && providerId) {
-      await this.notifications.send({
-        userId: providerId,
-        type: 'job_cancelled',
-        title: 'Job Cancelled',
-        body: 'A client removed a job you were selected for before payment was made.',
-        data: { post_id: postId },
-      });
+      await this.notifications.send(
+        hireMarker && !hireMarker.closed
+          ? {
+              // The provider is off the post now, so this opens the job
+              // itself, not its lifecycle (which they can no longer read).
+              userId: providerId,
+              type: 'hire_again_withdrawn',
+              title: 'Request withdrawn',
+              body: 'The customer withdrew a job they sent you directly.',
+              data: { post_id: postId },
+            }
+          : {
+              userId: providerId,
+              type: 'job_cancelled',
+              title: 'Job Cancelled',
+              body: 'A client removed a job you were selected for before payment was made.',
+              data: { post_id: postId },
+            },
+      );
     }
 
     this.logger.log(`[ARCHIVE] post=${postId} by=${userId} status=${update.status ?? post.status}`);

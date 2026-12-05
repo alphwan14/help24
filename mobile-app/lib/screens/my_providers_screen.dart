@@ -9,7 +9,7 @@ import '../theme/tokens.dart';
 import '../utils/action_feedback.dart';
 import '../utils/error_mapper.dart';
 import '../utils/format_utils.dart';
-import '../utils/photo_urls.dart';
+import '../utils/avatar_images.dart';
 import '../utils/time_utils.dart';
 import '../widgets/loading_empty_offline.dart';
 import '../widgets/post_flows.dart';
@@ -97,6 +97,12 @@ class _MyProvidersScreenState extends State<MyProvidersScreen> {
     }
   }
 
+  /// The form, then the job it made; refreshed when the person is back here.
+  Future<void> _hireAgain(String providerId) async {
+    await openHireAgain(context, providerId: providerId);
+    if (mounted) _load();
+  }
+
   Future<void> _openPending(String postId) async {
     final post = await PostService.getPostById(postId).catchError((Object _) => null);
     if (post == null || !mounted) return;
@@ -147,7 +153,7 @@ class _MyProvidersScreenState extends State<MyProvidersScreen> {
               onOpen: () => _open(ProviderProfileScreen(providerId: p.providerId, initialName: p.name, initialAvatarUrl: p.avatarUrl, initialProfession: p.profession)),
               onHireAgain: () => p.pendingPostId != null
                   ? _openPending(p.pendingPostId!)
-                  : _open(HireAgainScreen(providerId: p.providerId)),
+                  : _hireAgain(p.providerId),
             ),
             const SizedBox(height: AppSpace.xl),
           ],
@@ -193,7 +199,7 @@ class _Who extends StatelessWidget {
         CircleAvatar(
           radius: 22,
           backgroundColor: AppTheme.primaryAccent.withValues(alpha: 0.15),
-          backgroundImage: avatar != null ? NetworkImage(displayPhotoUrl(avatar)) : null,
+          backgroundImage: avatar != null ? avatarImageProvider(context, avatar, size: 44) : null,
           child: avatar == null
               ? Text(provider.displayName[0].toUpperCase(),
                   style: const TextStyle(color: AppTheme.primaryAccent, fontWeight: FontWeight.w700))
@@ -204,22 +210,10 @@ class _Who extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(label ?? provider.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: c.contentPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
-                  ),
-                  IconButton(
-                    tooltip: label == null ? 'Add your own name for them' : 'Change your name for them',
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(AppIcons.edit, size: 16, color: c.contentTertiary),
-                    onPressed: onRename,
-                  ),
-                ],
-              ),
+              Text(label ?? provider.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: c.contentPrimary, fontSize: 15, fontWeight: FontWeight.w600)),
               if (second.isNotEmpty)
                 Text(second,
                     maxLines: 1,
@@ -227,6 +221,21 @@ class _Who extends StatelessWidget {
                     style: TextStyle(color: c.contentSecondary, fontSize: 13)),
               if (below != null) ...[const SizedBox(height: AppSpace.xs), below!],
             ],
+          ),
+        ),
+        // Renaming is rare (owner, 2026-12-05): a small, quiet pencil at the
+        // far right. No long-press: hidden gestures are not how this app asks
+        // for anything (owner, same day).
+        Semantics(
+          button: true,
+          label: label == null ? 'Add your own name for them' : 'Change your name for them',
+          child: InkResponse(
+            onTap: onRename,
+            radius: 18,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpace.xs),
+              child: Icon(AppIcons.edit, size: 14, color: c.contentTertiary),
+            ),
           ),
         ),
       ],

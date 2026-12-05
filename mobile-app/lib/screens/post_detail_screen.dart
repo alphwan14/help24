@@ -22,6 +22,7 @@ import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import '../utils/action_feedback.dart';
 import '../utils/error_mapper.dart';
+import '../utils/avatar_images.dart';
 import '../utils/payment_copy.dart';
 import '../utils/phone_utils.dart';
 import '../utils/post_ownership.dart';
@@ -171,6 +172,12 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     }
   }
 
+  /// The server's copy of this post, in place of the one the screen opened with.
+  Future<void> _reloadPost() async {
+    final fresh = await PostService.getPostById(post.id).catchError((Object _) => null);
+    if (fresh != null && mounted) setState(() => _edited = fresh);
+  }
+
   Future<void> _loadHireState(String uid) async {
     try {
       final state = await HireAgainService.stateOf(postId: post.id, userId: uid);
@@ -243,6 +250,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
           });
           if (next == HireAgainState.accepted) _refreshJobStatus();
           context.read<AppProvider>().loadPosts();
+          // An accept can change the price (the provider's own): show the
+          // server's copy, not the one this screen opened with (seen on the
+          // S20+: Budget still read KES 2,500 after accepting at 2,800).
+          _reloadPost();
         },
       );
     }
@@ -265,12 +276,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       child: ElevatedButton(
         onPressed: () {
           final providerId = _selectedProviderId!;
-          Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => HireAgainScreen(providerId: providerId, options: options),
-            ),
-          ).then((_) {
+          openHireAgain(context, providerId: providerId, options: options).then((_) {
             // A request sent from there is now waiting: ask again, so this
             // button gives way instead of offering a second one (seen on the
             // S20+: the old job still said "Hire again" after sending).
@@ -892,10 +898,12 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       content = const SizedBox(height: 52);
     } else if (!isAuthor &&
         !listingIsOpen(type: post.type, status: post.status)) {
+      // No `alignment` here: in the bottom bar it makes the Container take all
+      // the height it is offered, so the note filled the whole screen (seen
+      // on the S20+ after a provider declined, 2026-12-05). The text centres.
       content = Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 15),
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: AppTheme.primaryAccent.withValues(alpha: 0.10),
           borderRadius: AppRadius.mdAll,
@@ -1719,8 +1727,10 @@ class _AuthorCard extends StatelessWidget {
               CircleAvatar(
                 radius: 24,
                 backgroundColor: c.surfaceSunken,
+                // Disk-cached and decoded at 48 dp, not a plain NetworkImage
+                // that downloaded the face again every session (2026-12-05).
                 backgroundImage: post.authorAvatar.isNotEmpty
-                    ? NetworkImage(displayPhotoUrl(post.authorAvatar))
+                    ? avatarImageProvider(context, post.authorAvatar, size: 48)
                     : null,
                 child: post.authorAvatar.isEmpty
                     ? Text(

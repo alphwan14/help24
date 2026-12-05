@@ -309,6 +309,14 @@ class NotificationKind {
       tone: NotificationTone.warning,
       action: 'View request',
     ),
+    NotificationKind._(
+      type: 'hire_again_withdrawn',
+      category: NotificationCategory.jobs,
+      priority: NotificationPriority.normal,
+      icon: AppIcons.provider,
+      tone: NotificationTone.warning,
+      action: 'View request',
+    ),
 
     // ── Payments ────────────────────────────────────────────────────────────
     // Every one of these is critical. Money has moved, or is about to.
