@@ -177,6 +177,10 @@ Blocked until all of these are true — the promise is false before them:
   mid-size jobs. Shown, never hidden, and named for what it buys:
   "Total KES 1,050 · includes KES 50 payment protection" — not a
   "convenience fee".
+- **Repeat jobs pay only Help24's M-Pesa cost** (owner decision 2026-12-05):
+  once a customer has a paid-out job with a provider, every later job with
+  them pays the tariff-table cost (KES 23 to 255), shown as a number. See
+  [`hire-again.md`](hire-again.md).
 - **The fee comes back on a refund.** Already true for a FULL_REFUND:
   `clientRefundFor` returns `total_paid`, which is amount + fee
   (`backend/src/admin/disputes/decisions.service.ts`). A PARTIAL_SPLIT is capped
