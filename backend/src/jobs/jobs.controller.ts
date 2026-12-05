@@ -71,6 +71,19 @@ export class JobsController {
     return this.hireAgain.options(userId, providerId);
   }
 
+  /**
+   * My providers: the people the caller finished paid jobs with (with the
+   * last job, its price, and any request waiting), then the providers they
+   * saved but have not hired. Read-only.
+   */
+  @Get('my-providers')
+  @RateLimit('jobs:read')
+  // Names who the caller has hired and what they paid: the caller must BE user_id.
+  @Auth('query.user_id')
+  myProviders(@Query('user_id') userId: string) {
+    return this.hireAgain.myProviders(userId);
+  }
+
   /** The customer sends a new job straight to a provider they finished one with. */
   @Post('hire-again')
   @RateLimit('jobs:action')

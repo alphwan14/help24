@@ -9,6 +9,7 @@ import '../widgets/auth_guard.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/loading_empty_offline.dart';
 import 'my_applications_screen.dart';
+import 'my_providers_screen.dart';
 import 'my_posts_screen.dart';
 import 'saved_screen.dart';
 import 'service_history_screen.dart';
@@ -116,6 +117,14 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     isActive: _tab == 2,
                     onTap: () => setState(() => _tab = 2),
                   ),
+                  const SizedBox(width: FilterPill.gap),
+                  // People, not listings: who you hired before (one tap to
+                  // hire again) and providers you saved.
+                  FilterPill(
+                    label: 'Providers',
+                    isActive: _tab == 3,
+                    onTap: () => setState(() => _tab = 3),
+                  ),
                 ],
               ),
             ),
@@ -162,6 +171,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
                           key: ValueKey('activity_saved_$uid'),
                           userId: uid,
                           embedded: true),
+                      MyProvidersScreen(
+                          key: ValueKey('activity_providers_$uid'),
+                          userId: uid),
                     ],
                   ),
           ),

@@ -19,6 +19,24 @@ Help24 on a repeat job has to save the customer almost nothing.
 6. On the payment screen a repeat job shows
    "Repeat job: you pay only what M-Pesa charges Help24, KES 41."
 
+## My providers (Activity → Providers)
+
+Owner idea 2026-12-05: a place for the people you use, like the fundi's
+number saved in a phone. `GET /jobs/my-providers` returns:
+
+- **Hired before**: everyone the customer finished a paid job with (the
+  same rule as the repeat fee), most recent first, with how many jobs, the last
+  job, its price and date, and any request still waiting. Each row has
+  **Hire again**, or **Request sent**, which opens the waiting request.
+- **Saved**: providers saved but not hired yet, with Message and unsave.
+
+Saved providers moved here from the Saved tab, so each person has one home.
+The Saved tab now holds posts only. A provider who left Help24 is left out.
+
+Not built: a private label for a provider ("Kamau, fundi wa maji, Kilimani").
+Owner question 2026-12-05. Recommended as a label beside the real name, never
+replacing it, seen only by the customer. It needs a small migration.
+
 ## The repeat-job fee (owner decision 2026-12-05)
 
 A job is a **repeat** when the customer already has a job with the same
