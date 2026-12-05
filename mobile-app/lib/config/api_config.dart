@@ -76,6 +76,12 @@ class ApiConfig {
   static const String releasePayout    = '$baseUrl/mpesa/release-payout';
   /// Materials Advance: `/{postId}?user_id=` (quote) and `/{postId}/release` (send).
   static const String materialsAdvance = '$baseUrl/mpesa/materials-advance';
+  /// What paying for a job costs: `/{postId}?user_id=`. The payment screen
+  /// shows this, never a fee it worked out itself (repeat jobs pay less).
+  static const String paymentQuote     = '$baseUrl/mpesa/quote';
+  /// Hire again: `/options?user_id=&provider_id=`, POST (request),
+  /// `/jobs/{postId}/hire-again/accept` and `/close`.
+  static const String hireAgain        = '$baseUrl/jobs/hire-again';
   static const String chatNotify       = '$baseUrl/notifications/chat-message';
   /// Mark as read / Reply on a chat notification (notification_service.dart).
   static const String chatRead         = '$baseUrl/notifications/chat-read';

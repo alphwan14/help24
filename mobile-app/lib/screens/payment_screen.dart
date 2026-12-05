@@ -45,8 +45,10 @@ extension _PaymentStateX on PaymentState {
 class PaymentScreen extends StatefulWidget {
   final String postId;
   final String postTitle;
+
+  /// The job's price as the caller knows it. Only used to decide whether to
+  /// ask about Materials Advance; every number shown comes from the quote.
   final double amount;
-  final double platformFee;
   final String buyerUserId;
 
   /// Normalized 254XXXXXXXXX — validated before navigation.
@@ -57,7 +59,6 @@ class PaymentScreen extends StatefulWidget {
     required this.postId,
     required this.postTitle,
     required this.amount,
-    required this.platformFee,
     required this.buyerUserId,
     required this.buyerPhone,
   });
@@ -105,7 +106,15 @@ class _PaymentScreenState extends State<PaymentScreen>
   late final AnimationController _pulseController;
   late final Animation<double> _pulseAnim;
 
-  double get _total => widget.amount + widget.platformFee;
+  // ── The price, from the server ─────────────────────────────────────────────
+  /// GET /mpesa/quote. The total, the fee and whether it is a repeat job's
+  /// fee all come from here, the same rule the server charges by, so the
+  /// M-Pesa prompt can never ask for a different sum than this screen. Pay
+  /// stays off until it arrives; if it cannot, the screen says so.
+  PaymentQuote? _quote;
+  String? _quoteError;
+
+  double get _total => (_quote?.total ?? 0).toDouble();
 
   // ── Materials Advance (big jobs, verified providers) ────────────────────────
   /// Null until the server says this job qualifies; then the option shows.
@@ -125,7 +134,29 @@ class _PaymentScreenState extends State<PaymentScreen>
     _pulseAnim = Tween<double>(begin: 0.85, end: 1.0).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+    _loadQuote();
     if (widget.amount >= _advanceMinJob) _loadAdvanceQuote();
+  }
+
+  Future<void> _loadQuote() async {
+    if (_quote != null || _quoteError != null) {
+      setState(() {
+        _quote = null;
+        _quoteError = null;
+      });
+    }
+    try {
+      final quote = await MpesaService.fetchQuote(
+        postId: widget.postId,
+        userId: widget.buyerUserId,
+      );
+      if (!mounted) return;
+      setState(() => _quote = quote);
+    } catch (e) {
+      debugPrint('[PAYMENT][PaymentSM] quote failed: $e');
+      if (!mounted) return;
+      setState(() => _quoteError = MpesaFailureCopy.forInitiation(e));
+    }
   }
 
   Future<void> _loadAdvanceQuote() async {
@@ -175,6 +206,9 @@ class _PaymentScreenState extends State<PaymentScreen>
       return;
     }
 
+    final quote = _quote;
+    if (quote == null || quote.awaitingProvider) return;
+
     _transition(PaymentState.initiating);
 
     try {
@@ -183,6 +217,7 @@ class _PaymentScreenState extends State<PaymentScreen>
         buyerUserId: widget.buyerUserId,
         buyerPhone: widget.buyerPhone,
         materialsAdvance: _useAdvance && _advanceQuote != null,
+        expectedTotal: quote.total,
       );
       _checkoutRequestId = result.checkoutRequestId;
       debugPrint('[PaymentSM] checkoutRequestId=$_checkoutRequestId');
@@ -277,6 +312,8 @@ class _PaymentScreenState extends State<PaymentScreen>
       _pollCount = 0;
       _testStkResult = null;
     });
+    // The total may be why it failed (it changed): show the current one.
+    _loadQuote();
   }
 
   // ─── Debug: dev force-success ─────────────────────────────────────────────
@@ -358,9 +395,9 @@ class _PaymentScreenState extends State<PaymentScreen>
         return _IdleView(
           key: const ValueKey('idle'),
           title: widget.postTitle,
-          amount: widget.amount,
-          platformFee: widget.platformFee,
-          total: _total,
+          quote: _quote,
+          quoteError: _quoteError,
+          onRetryQuote: _loadQuote,
           onPay: _submit,
           advanceAmount: _advanceQuote?.advanceAmount,
           useAdvance: _useAdvance,
@@ -469,9 +506,11 @@ class _PaymentScreenState extends State<PaymentScreen>
 
 class _IdleView extends StatelessWidget {
   final String title;
-  final double amount;
-  final double platformFee;
-  final double total;
+
+  /// Null while loading, or when it could not be loaded ([quoteError]).
+  final PaymentQuote? quote;
+  final String? quoteError;
+  final VoidCallback onRetryQuote;
   final VoidCallback onPay;
 
   /// Set when this job qualifies for Materials Advance; null hides the option.
@@ -485,9 +524,9 @@ class _IdleView extends StatelessWidget {
   const _IdleView({
     super.key,
     required this.title,
-    required this.amount,
-    required this.platformFee,
-    required this.total,
+    required this.quote,
+    required this.quoteError,
+    required this.onRetryQuote,
     required this.onPay,
     required this.advanceAmount,
     required this.useAdvance,
@@ -559,46 +598,21 @@ class _IdleView extends StatelessWidget {
               borderRadius: AppRadius.lgAll,
               border: Border.all(color: borderColor),
             ),
-            child: Column(
-              children: [
-                _BreakdownRow(
-                  label: 'Service cost',
-                  value: formatPriceDisplay(amount),
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                ),
-                const SizedBox(height: AppSpace.md),
-                _BreakdownRow(
-                  label: 'Payment protection',
-                  value: formatPriceDisplay(platformFee),
-                  textPrimary: textSecondary,
-                  textSecondary: textSecondary,
-                  isSmall: true,
-                  tooltip: feeRuleText,
-                ),
-                // Whitespace, not a rule, sets the total apart.
-                const SizedBox(height: AppSpace.xl),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Total to secure',
-                        style: TextStyle(
-                            color: textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700)),
-                    Text(
-                      formatPriceDisplay(total),
-                      style: const TextStyle(
-                          color: AppTheme.successGreen,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            child: _breakdown(),
           ),
           const SizedBox(height: 14),
+
+          // Hire again: nothing to pay until the provider says yes.
+          if (quote?.awaitingProvider == true) ...[
+            _InfoBanner(
+              icon: AppIcons.pending,
+              color: AppTheme.warningOrange,
+              text: "The provider hasn't accepted this request yet. "
+                  "You can pay once they do; we'll let you know.",
+              textSecondary: textSecondary,
+            ),
+            const SizedBox(height: 14),
+          ],
 
           // Materials Advance: offered only when the server said this job
           // qualifies (KES 10,000+, verified provider). Same total either way.
@@ -638,7 +652,7 @@ class _IdleView extends StatelessWidget {
             width: double.infinity,
             height: 52,
             child: ElevatedButton(
-              onPressed: onPay,
+              onPressed: _payable ? onPay : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryAccent,
                 foregroundColor: Colors.white,
@@ -652,7 +666,9 @@ class _IdleView extends StatelessWidget {
                   const Icon(AppIcons.escrow, size: 18),
                   const SizedBox(width: 8),
                   Text(
-                    'Pay ${formatPriceDisplay(total)} Securely',
+                    _payable
+                        ? 'Pay ${formatPriceDisplay(quote!.total.toDouble())} Securely'
+                        : 'Pay Securely',
                     style: const TextStyle(
                         fontWeight: FontWeight.w700, fontSize: 15),
                   ),
@@ -667,6 +683,89 @@ class _IdleView extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  /// Pay is on only with the server's numbers in hand and nobody to wait for.
+  bool get _payable => quote != null && !quote!.awaitingProvider;
+
+  /// The job, the fee and the total, all from the quote. While it loads, the
+  /// rows wait; if it failed, the reason and a retry take their place. Never
+  /// a number this screen worked out itself.
+  Widget _breakdown() {
+    final q = quote;
+    if (q == null && quoteError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(quoteError!,
+              style: TextStyle(color: textPrimary, fontSize: 14, height: 1.45)),
+          const SizedBox(height: AppSpace.sm),
+          TextButton(onPressed: onRetryQuote, child: const Text('Try again')),
+        ],
+      );
+    }
+    if (q == null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: AppSpace.md),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _BreakdownRow(
+          label: 'Service cost',
+          value: formatPriceDisplay(q.jobAmount.toDouble()),
+          textPrimary: textPrimary,
+          textSecondary: textSecondary,
+        ),
+        const SizedBox(height: AppSpace.md),
+        _BreakdownRow(
+          label: 'Payment protection',
+          value: formatPriceDisplay(q.fee.toDouble()),
+          textPrimary: textSecondary,
+          textSecondary: textSecondary,
+          isSmall: true,
+          tooltip: q.isRepeat ? repeatFeeRuleText : feeRuleText,
+        ),
+        // A repeat job says why its fee is small, and that the number is
+        // Help24's own cost, not a discount off something.
+        if (q.isRepeat) ...[
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            'Repeat job: you pay only what M-Pesa charges Help24, '
+            '${formatPriceDisplay(q.fee.toDouble())}.',
+            style: const TextStyle(
+                color: AppTheme.successGreen, fontSize: 12.5, height: 1.4),
+          ),
+        ],
+        // Whitespace, not a rule, sets the total apart.
+        const SizedBox(height: AppSpace.xl),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Total to secure',
+                style: TextStyle(
+                    color: textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700)),
+            Text(
+              formatPriceDisplay(q.total.toDouble()),
+              style: const TextStyle(
+                  color: AppTheme.successGreen,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

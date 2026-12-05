@@ -80,6 +80,14 @@ class ServiceRecord {
   final DateTime? completedAt;
   final DateTime? settledAt;
 
+  /// Hire again requests only: awaiting_provider | accepted | declined |
+  /// withdrawn. Null for every other job.
+  final String? hireAgainState;
+
+  /// A Hire again request nobody has answered yet: it is not a job until the
+  /// provider says yes, so it opens on the job screen where they can.
+  bool get awaitingHireAgainAnswer => hireAgainState == 'awaiting_provider';
+
   const ServiceRecord({
     required this.postId,
     required this.title,
@@ -100,6 +108,7 @@ class ServiceRecord {
     required this.createdAt,
     required this.completedAt,
     required this.settledAt,
+    this.hireAgainState,
   });
 
   bool get isClient => viewerRole == 'client';
@@ -131,6 +140,7 @@ class ServiceRecord {
       createdAt: _date(j['created_at']),
       completedAt: _date(j['completed_at']),
       settledAt: _date(j['settled_at']),
+      hireAgainState: j['hire_again_state'] as String?,
     );
   }
 }

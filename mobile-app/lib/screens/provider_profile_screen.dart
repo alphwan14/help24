@@ -8,6 +8,7 @@ import '../models/provider_reputation.dart';
 import '../models/user_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart' show NetworkHealth;
+import '../services/hire_again_service.dart';
 import '../services/reputation_service.dart';
 import '../services/saved_service.dart';
 import '../services/user_profile_service.dart';
@@ -22,6 +23,7 @@ import '../models/moderation.dart';
 import '../widgets/report_sheet.dart';
 import '../widgets/profile_widgets.dart';
 import '../widgets/reputation_widgets.dart';
+import 'hire_again_screen.dart';
 import 'messages_screen.dart';
 
 /// The public provider profile — the destination "View Profile" never had.
@@ -88,6 +90,11 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
   /// state says and which icon it shows.
   bool _offline = false;
 
+  /// Set when the viewer has finished a paid job with this provider: the bar
+  /// then offers "Hire again" beside "Message". Null offers nothing, which is
+  /// also what any failure to ask does (the profile is unaffected).
+  HireAgainOptions? _hireOptions;
+
   @override
   void initState() {
     super.initState();
@@ -95,7 +102,33 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
     final uid = context.read<AuthProvider>().currentUserId;
     if (uid != null && uid.isNotEmpty) {
       SavedService.instance.ensureLoaded(uid);
+      if (uid != widget.providerId) _loadHireOptions(uid);
     }
+  }
+
+  Future<void> _loadHireOptions(String uid) async {
+    try {
+      final options = await HireAgainService.options(userId: uid, providerId: widget.providerId);
+      if (mounted && options.available) setState(() => _hireOptions = options);
+    } catch (e) {
+      debugPrint('[HireAgain] options failed provider=${widget.providerId}: $e');
+    }
+  }
+
+  void _hireAgain() {
+    final options = _hireOptions;
+    if (options == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => HireAgainScreen(providerId: widget.providerId, options: options),
+      ),
+    ).then((_) {
+      // A request sent from there is now pending: ask again so the bar says so.
+      if (!mounted) return;
+      final uid = context.read<AuthProvider>().currentUserId;
+      if (uid != null && uid.isNotEmpty) _loadHireOptions(uid);
+    });
   }
 
   /// Everything this page shows, resolved together.
@@ -325,18 +358,48 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
           ? null
           : SafeArea(
               minimum: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: SizedBox(
-                height: 52,
-                child: FilledButton.icon(
-                  onPressed: () => AuthGuard.requireAuth(
-                    context,
-                    action: 'message this provider',
-                    onAuthenticated: _message,
-                  ),
-                  icon: const Icon(AppIcons.chat, size: 18),
-                  label: Text('Message $_name'.length > 28 ? 'Message' : 'Message $_name'),
-                ),
-              ),
+              child: _hireOptions == null
+                  ? SizedBox(
+                      height: 52,
+                      child: FilledButton.icon(
+                        onPressed: () => AuthGuard.requireAuth(
+                          context,
+                          action: 'message this provider',
+                          onAuthenticated: _message,
+                        ),
+                        icon: const Icon(AppIcons.chat, size: 18),
+                        label: Text('Message $_name'.length > 28 ? 'Message' : 'Message $_name'),
+                      ),
+                    )
+                  // Worked together before: hiring them again is the main
+                  // action, and quicker here than on WhatsApp.
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 52,
+                            child: OutlinedButton.icon(
+                              onPressed: _message,
+                              icon: const Icon(AppIcons.chat, size: 18),
+                              label: const Text('Message'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.md),
+                        Expanded(
+                          flex: 2,
+                          child: SizedBox(
+                            height: 52,
+                            child: FilledButton(
+                              onPressed: _hireAgain,
+                              child: Text(_hireOptions!.pendingPostId != null
+                                  ? 'Request sent'
+                                  : 'Hire again'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
             ),
     );
   }

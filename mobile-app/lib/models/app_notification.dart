@@ -283,6 +283,32 @@ class NotificationKind {
       tone: NotificationTone.warning,
       action: 'View job',
     ),
+    // Hire again: a past customer sent a job straight to this provider; the
+    // provider answered. Each opens the job, where Accept/Decline or Pay is.
+    NotificationKind._(
+      type: 'hire_again_requested',
+      category: NotificationCategory.jobs,
+      priority: NotificationPriority.high,
+      icon: AppIcons.provider,
+      tone: NotificationTone.accent,
+      action: 'Accept or decline',
+    ),
+    NotificationKind._(
+      type: 'hire_again_accepted',
+      category: NotificationCategory.jobs,
+      priority: NotificationPriority.high,
+      icon: AppIcons.provider,
+      tone: NotificationTone.positive,
+      action: 'Pay to start',
+    ),
+    NotificationKind._(
+      type: 'hire_again_declined',
+      category: NotificationCategory.jobs,
+      priority: NotificationPriority.normal,
+      icon: AppIcons.provider,
+      tone: NotificationTone.warning,
+      action: 'View request',
+    ),
 
     // ── Payments ────────────────────────────────────────────────────────────
     // Every one of these is critical. Money has moved, or is about to.

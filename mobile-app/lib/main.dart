@@ -534,6 +534,17 @@ class _Help24AppState extends State<Help24App> with WidgetsBindingObserver {
         }
         break;
 
+      // ── Hire again → the job, where Accept/Decline or Pay is ───────────────
+      case 'hire_again_requested':
+      case 'hire_again_accepted':
+      case 'hire_again_declined':
+        if (postId != null && postId.isNotEmpty) {
+          await _openPost(context, postId: postId);
+        } else {
+          _openNotificationsScreen(context);
+        }
+        break;
+
       // ── Money + dispute lifecycle → unified Job Lifecycle Detail ───────────
       case 'payment_secured':
       case 'payout_released':

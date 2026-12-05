@@ -53,7 +53,6 @@ import '../services/place_name_cache.dart';
 import '../services/profession_registry.dart';
 import '../services/user_profile_service.dart';
 import '../utils/format_utils.dart';
-import '../utils/payment_utils.dart';
 import '../utils/phone_utils.dart';
 import 'approve_or_dispute_screen.dart';
 import 'job_lifecycle_screen.dart';
@@ -3295,7 +3294,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         postId: postId,
         postTitle: title,
         amount: post.price,
-        platformFee: calculatePlatformFee(post.price),
         buyerUserId: widget.currentUserId,
         buyerPhone: phone,
       ),
