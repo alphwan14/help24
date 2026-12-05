@@ -10,7 +10,6 @@ import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import '../utils/format_utils.dart';
-import '../utils/payment_utils.dart';
 import '../utils/phone_utils.dart';
 import '../services/mpesa_service.dart';
 import '../screens/payment_screen.dart';
@@ -244,7 +243,6 @@ class JobStatusCardState extends State<JobStatusCard> with WidgetsBindingObserve
         return;
       }
 
-      final fee = calculatePlatformFee(data.postPrice);
       if (!mounted) return;
 
       Navigator.push(
@@ -254,7 +252,6 @@ class JobStatusCardState extends State<JobStatusCard> with WidgetsBindingObserve
             postId: widget.postId,
             postTitle: data.postTitle,
             amount: data.postPrice,
-            platformFee: fee,
             buyerUserId: widget.currentUserId,
             buyerPhone: normalizedPhone,
           ),

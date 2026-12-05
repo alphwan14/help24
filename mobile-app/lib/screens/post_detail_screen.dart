@@ -10,6 +10,7 @@ import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../services/application_service.dart';
 import '../services/category_schema_service.dart';
+import '../services/hire_again_service.dart';
 import '../services/jobs_service.dart';
 import '../services/mpesa_service.dart';
 import '../services/post_service.dart';
@@ -21,20 +22,20 @@ import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import '../utils/action_feedback.dart';
 import '../utils/error_mapper.dart';
-import '../utils/format_utils.dart';
 import '../utils/payment_copy.dart';
-import '../utils/payment_utils.dart';
 import '../utils/phone_utils.dart';
 import '../utils/post_ownership.dart';
 import '../utils/time_utils.dart';
 import '../widgets/applicant_card.dart';
 import '../widgets/auth_guard.dart';
+import '../widgets/hire_again_bar.dart';
 import '../widgets/loading_empty_offline.dart' show SkeletonPulse;
 import '../widgets/post_flows.dart';
 import '../widgets/reputation_widgets.dart';
 import '../widgets/zoomable_image.dart';
 import 'applications_screen.dart';
 import 'approve_or_dispute_screen.dart';
+import 'hire_again_screen.dart';
 import 'job_lifecycle_screen.dart';
 import 'mark_complete_screen.dart';
 import 'payment_screen.dart';
@@ -110,6 +111,16 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   /// shown in place of the one this screen was opened with.
   PostModel? _edited;
 
+  /// Hire again request (services/hire_again_service.dart): where it stands.
+  /// Null until the server answers; the bottom bar holds its space meanwhile.
+  HireAgainState? _hireState;
+  bool _hireStateChecked = false;
+  bool _hireStateFailed = false;
+
+  /// A finished job, seen by its customer: can they hire this provider again?
+  HireAgainOptions? _hireOptions;
+  bool _hireOptionsChecked = false;
+
   PostModel get post => _edited ?? widget.post;
 
   @override
@@ -141,6 +152,126 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       _jobStatusChecked = true;
       _refreshJobStatus();
     }
+    if (!_hireStateChecked &&
+        currentUserId.isNotEmpty &&
+        isHireAgainPost(post.attributes) &&
+        (isAuthor || _selectedProviderId == currentUserId)) {
+      _hireStateChecked = true;
+      _loadHireState(currentUserId);
+    }
+    final providerId = _selectedProviderId;
+    if (!_hireOptionsChecked &&
+        isAuthor &&
+        currentUserId.isNotEmpty &&
+        post.status == 'completed' &&
+        providerId != null &&
+        providerId.isNotEmpty) {
+      _hireOptionsChecked = true;
+      _loadHireOptions(currentUserId, providerId);
+    }
+  }
+
+  Future<void> _loadHireState(String uid) async {
+    try {
+      final state = await HireAgainService.stateOf(postId: post.id, userId: uid);
+      if (!mounted) return;
+      setState(() {
+        _hireState = state;
+        _hireStateFailed = false;
+      });
+    } catch (e) {
+      debugPrint('[HireAgain] state failed post=${post.id}: $e');
+      if (mounted) setState(() => _hireStateFailed = true);
+    }
+  }
+
+  /// Offered only when the server says so; any failure just offers nothing.
+  Future<void> _loadHireOptions(String uid, String providerId) async {
+    try {
+      final options = await HireAgainService.options(userId: uid, providerId: providerId);
+      if (mounted) setState(() => _hireOptions = options);
+    } catch (e) {
+      debugPrint('[HireAgain] options failed post=${post.id}: $e');
+    }
+  }
+
+  /// The bottom bar while a Hire again request has no yes yet, or after a
+  /// no. Null once accepted (or for any other job): the normal bar applies.
+  Widget? _hireAgainBar({
+    required bool isAuthor,
+    required bool isSelectedProvider,
+    required String currentUserId,
+  }) {
+    if (!isHireAgainPost(post.attributes) || !(isAuthor || isSelectedProvider)) {
+      return null;
+    }
+    final state = _hireState;
+    if (state == HireAgainState.accepted) return null;
+    final c = AppColors.of(context);
+    if (state == null) {
+      if (!_hireStateFailed) return const SizedBox(height: 52);
+      return Row(
+        children: [
+          Expanded(
+            child: Text("We couldn't load this request.",
+                style: TextStyle(color: c.contentSecondary, fontSize: 13.5)),
+          ),
+          TextButton(
+            onPressed: () {
+              setState(() => _hireStateFailed = false);
+              _loadHireState(currentUserId);
+            },
+            child: const Text('Try again'),
+          ),
+        ],
+      );
+    }
+    if (state == HireAgainState.awaitingProvider) {
+      return HireAgainBar(
+        postId: post.id,
+        currentUserId: currentUserId,
+        viewerIsProvider: isSelectedProvider,
+        price: post.price.round(),
+        otherName: isSelectedProvider && post.authorName.trim().isNotEmpty
+            ? post.authorName.trim()
+            : null,
+        onAnswered: (next) {
+          setState(() {
+            _hireState = next;
+            // A no takes the provider off the job (it never counts against them).
+            if (next != HireAgainState.accepted) _selectedProviderId = null;
+          });
+          if (next == HireAgainState.accepted) _refreshJobStatus();
+          context.read<AppProvider>().loadPosts();
+        },
+      );
+    }
+    return Text(
+      state == HireAgainState.declined
+          ? (isAuthor
+              ? "They can't take this one. You can post it as a request so other providers can offer."
+              : 'You declined this request.')
+          : (isAuthor ? 'You withdrew this request.' : 'The customer withdrew this request.'),
+      style: TextStyle(color: c.contentSecondary, fontSize: 13.5, height: 1.4),
+    );
+  }
+
+  /// "Hire again" on a finished job: the same provider, a new job.
+  Widget _hireAgainButton(HireAgainOptions options) {
+    final name = options.lastJob?.providerName;
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: ElevatedButton(
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => HireAgainScreen(providerId: _selectedProviderId!, options: options),
+          ),
+        ),
+        child: Text(name == null ? 'Hire again' : 'Hire $name again'),
+      ),
+    );
   }
 
   /// Save/unsave, with the failure stated rather than implied.
@@ -609,8 +740,24 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         .select<AppProvider, bool>((p) => p.appliedStateKnown(currentUserId));
     final appliedKnown = hasApplied || _appliedResolved || setKnown;
 
+    final hireBar = _hireAgainBar(
+      isAuthor: isAuthor,
+      isSelectedProvider: isSelectedProvider,
+      currentUserId: currentUserId,
+    );
+    final hireOptions = _hireOptions;
+
     Widget content;
-    if (isAuthor && showPayButton) {
+    if (hireBar != null) {
+      content = hireBar;
+    } else if (isAuthor &&
+        post.status == 'completed' &&
+        hireOptions != null &&
+        hireOptions.available &&
+        hireOptions.pendingPostId == null) {
+      // A finished job: the next one with the same provider is one tap away.
+      content = _hireAgainButton(hireOptions);
+    } else if (isAuthor && showPayButton) {
       content = _SecureServiceButton(
         key: ValueKey('secure-$_paymentRefreshTick'),
         post: post,
@@ -618,7 +765,6 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         providerUserId: _selectedProviderId,
         isOffline: isOffline,
         onTap: (normalizedPhone) {
-          final fee = calculatePlatformFee(post.price);
           Navigator.push(
             context,
             MaterialPageRoute(
@@ -626,7 +772,6 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                 postId: post.id,
                 postTitle: post.title,
                 amount: post.price,
-                platformFee: fee,
                 buyerUserId: currentUserId,
                 buyerPhone: normalizedPhone,
               ),
@@ -2406,8 +2551,8 @@ class _SecureServiceButtonState extends State<_SecureServiceButton> {
       );
     }
 
-    final total = formatPriceWithCommas(
-        widget.post.price + calculatePlatformFee(widget.post.price));
+    // No total on the button: a repeat job with this provider pays less than
+    // 5%, and only the server knows that. The payment screen shows its quote.
     return SizedBox(
       width: double.infinity,
       height: 52,
@@ -2430,7 +2575,7 @@ class _SecureServiceButtonState extends State<_SecureServiceButton> {
             : Icon(widget.isOffline ? AppIcons.offline : AppIcons.escrow,
                 size: 18),
         label: Text(
-          widget.isOffline ? 'Secure Service (offline)' : 'Secure Service · KES $total',
+          widget.isOffline ? 'Secure Service (offline)' : 'Secure Service',
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),

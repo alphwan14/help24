@@ -120,6 +120,15 @@ class MpesaFailureCopy {
     }
 
     final s = _messageOf(error).toLowerCase();
+    // Hire again: the provider has not said yes yet. Nothing was sent.
+    if (s.contains('provider_not_accepted')) {
+      return "The provider hasn't accepted yet. You can pay once they do.";
+    }
+    // The total moved since the screen showed it (a past job finished paying
+    // out, or the price changed). Stopped before any prompt was sent.
+    if (s.contains('price_changed')) {
+      return 'The total for this job has changed. Check the new total, then pay.';
+    }
     // State first: "A payment is already in progress, check your phone for
     // the M-Pesa prompt." mentions a phone, and is not about a phone number.
     if (s.contains('already been made')) {

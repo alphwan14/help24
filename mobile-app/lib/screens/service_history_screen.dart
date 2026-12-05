@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_icons.dart';
 
 import '../models/service_record.dart';
+import '../services/post_service.dart';
 import '../services/service_records_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
@@ -10,6 +11,7 @@ import '../utils/format_utils.dart';
 import '../utils/time_utils.dart';
 import '../widgets/loading_empty_offline.dart';
 import 'job_lifecycle_screen.dart';
+import 'post_detail_screen.dart';
 import 'receipt_screen.dart';
 
 /// Profile → Service History.
@@ -266,7 +268,36 @@ class _ServiceRecordCard extends StatelessWidget {
 
   /// Mirrors _settlementColor in job_lifecycle_screen.dart, so the same money
   /// state is the same colour on the list and on the detail it opens.
+  /// A Hire again request nobody has answered is not a job yet: it opens on
+  /// the job screen, where the provider accepts or declines and the customer
+  /// can withdraw. Everything else opens its lifecycle, as before.
+  Future<void> _open(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    if (record.awaitingHireAgainAnswer) {
+      final post = await PostService.getPostById(record.postId).catchError((Object _) => null);
+      if (post != null) {
+        await navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)));
+        onChanged();
+        return;
+      }
+    }
+    await navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => JobLifecycleScreen(postId: record.postId, postTitle: record.title),
+      ),
+    );
+    onChanged();
+  }
+
+  /// The pill: an unanswered Hire again request says so; every other row
+  /// shows the backend's money state, never re-derived here.
+  String get _pillLabel {
+    if (!record.awaitingHireAgainAnswer) return record.settlementLabel;
+    return record.isClient ? 'Waiting for their answer' : 'Accept or decline';
+  }
+
   Color get _stateColor {
+    if (record.awaitingHireAgainAnswer) return AppTheme.warningOrange;
     final s = record.settlementState;
     if (s == 'settlement_failed' || s == 'inconsistent' || s == 'disputed') return AppTheme.errorRed;
     if (record.attentionRequired) return AppTheme.warningOrange;
@@ -304,12 +335,7 @@ class _ServiceRecordCard extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: AppRadius.lgAll,
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => JobLifecycleScreen(postId: record.postId, postTitle: record.title),
-            ),
-          ).then((_) => onChanged()),
+          onTap: () => _open(context),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -398,8 +424,8 @@ class _ServiceRecordCard extends StatelessWidget {
                       ),
                       child: Text(
                         // The label comes from the backend's ONE money state
-                        // machine — never re-derived here.
-                        record.settlementLabel,
+                        // machine — never re-derived here (see _pillLabel).
+                        _pillLabel,
                         style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color),
                       ),
                     ),

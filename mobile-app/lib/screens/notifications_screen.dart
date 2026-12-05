@@ -369,6 +369,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         await _push(ProviderProfileScreen(providerId: widget.userId));
         return;
 
+      case 'hire_again_requested':
+      case 'hire_again_accepted':
+      case 'hire_again_declined':
+        final hirePostId = n.postId;
+        if (hirePostId != null) await _openListing(hirePostId);
+        return;
+
       case 'provider_selected':
         final chatId = n.chatId ??
             (n.postId == null ? null : await _findChatByPost(postId: n.postId!));

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,7 +13,9 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { B2cNotSentError, DarajaService } from './daraja.service';
 import { EventsService } from '../events/events.service';
 import { EVENT_TYPES } from '../events/event.types';
-import { calculateFee, calculateTotal } from './fee';
+import { FeeBasis, mpesaCostKes, quoteFee } from './fee';
+import { lastJobTogether } from './repeat-hire';
+import { hireAgainAwaitingProvider, readHireAgainMarker } from '../jobs/hire-again';
 import { InitiatePaymentDto } from './dto/initiate-payment.dto';
 import { ReleasePayoutDto } from './dto/release-payout.dto';
 import { randomUUID } from 'crypto';
@@ -130,6 +133,76 @@ export class MpesaService {
     };
   }
 
+  // ── Fee and quote ──────────────────────────────────────────────────────────
+
+  /** The fee this customer pays for this job: 5% normally, Help24's M-Pesa cost on a repeat. */
+  private async feeFor(
+    amount: number,
+    clientId: string,
+    providerId: string,
+    postId: string,
+  ): Promise<{ fee: number; basis: FeeBasis }> {
+    const before = await lastJobTogether(this.supabase, clientId, providerId, { excludePostId: postId });
+    return quoteFee(amount, { repeat: before !== null });
+  }
+
+  /** True while a Hire again request still waits for the provider's yes. */
+  private async awaitingProvider(post: Record<string, unknown>): Promise<boolean> {
+    const marker = readHireAgainMarker(post.attributes);
+    if (!marker) return false;
+    const { data: application, error } = await this.supabase.client
+      .from('applications')
+      .select('id')
+      .eq('post_id', post.id as string)
+      .eq('applicant_user_id', post.selected_provider_id as string)
+      .maybeSingle();
+    if (error) throw new ServiceUnavailableException('Could not check this request. Try again shortly.');
+    return hireAgainAwaitingProvider({ marker, providerAccepted: application != null });
+  }
+
+  /**
+   * What paying for this job costs, exactly as initiatePayment will charge it.
+   * The payment screen shows this and nothing it worked out itself, so the
+   * M-Pesa prompt can never ask for a different sum. Only the customer who
+   * posted the job may ask.
+   */
+  async quote(postId: string, userId: string): Promise<{
+    job_amount: number;
+    fee: number;
+    total: number;
+    fee_basis: FeeBasis;
+    /** Help24's M-Pesa cost for this job, shown on a repeat; null above the tariff table. */
+    mpesa_cost: number | null;
+    /** Hire again: the provider has not said yes yet, so there is nothing to pay. */
+    awaiting_provider: boolean;
+  }> {
+    const { data: post } = await this.supabase.client
+      .from('posts')
+      .select('id, price, author_user_id, selected_provider_id, status, attributes')
+      .eq('id', postId)
+      .maybeSingle();
+    if (!post) throw new NotFoundException('Job not found.');
+    if (post.author_user_id !== userId) {
+      throw new ForbiddenException('Only the customer who posted this job can pay for it.');
+    }
+    if (!post.selected_provider_id) {
+      throw new BadRequestException('No provider has been selected for this service yet.');
+    }
+    const amount = Math.round(Number(post.price) || 0);
+    if (amount < 100) {
+      throw new BadRequestException('Service price is below the minimum payment threshold (KES 100).');
+    }
+    const { fee, basis } = await this.feeFor(amount, userId, post.selected_provider_id as string, postId);
+    return {
+      job_amount: amount,
+      fee,
+      total: amount + fee,
+      fee_basis: basis,
+      mpesa_cost: mpesaCostKes(amount),
+      awaiting_provider: await this.awaitingProvider(post),
+    };
+  }
+
   // ── Initiate STK push ──────────────────────────────────────────────────────
 
   async initiatePayment(dto: InitiatePaymentDto) {
@@ -137,7 +210,7 @@ export class MpesaService {
 
     const { data: post, error: postError } = await this.supabase.client
       .from('posts')
-      .select('id, price, selected_provider_id')
+      .select('id, price, selected_provider_id, attributes')
       .eq('id', dto.post_id)
       .single();
 
@@ -147,6 +220,14 @@ export class MpesaService {
 
     if (!post.selected_provider_id) {
       throw new BadRequestException('No provider has been selected for this service yet.');
+    }
+
+    // Hire again: the request goes to one provider, who has to say yes before
+    // anyone pays. Normal jobs always have the provider's application already.
+    if (await this.awaitingProvider(post)) {
+      throw new ConflictException(
+        'PROVIDER_NOT_ACCEPTED: The provider has not accepted this request yet. You can pay once they do.',
+      );
     }
 
     const amount = Math.round(Number(post.price));
@@ -198,9 +279,22 @@ export class MpesaService {
       );
     }
 
-    const fee = calculateFee(amount);
-    const totalPaid = calculateTotal(amount);
-    this.logger.log(`[PAY] fee=${fee} totalPaid=${totalPaid}`);
+    // A repeat job with the same provider pays only Help24's M-Pesa cost
+    // (fee.ts quoteFee). Same rule the quote endpoint shows before paying.
+    const { fee, basis } = await this.feeFor(amount, dto.buyer_user_id, post.selected_provider_id as string, dto.post_id);
+    const totalPaid = amount + fee;
+    this.logger.log(`[PAY] fee=${fee} basis=${basis} totalPaid=${totalPaid}`);
+
+    // The app sends the total it showed. If it no longer matches (a past job
+    // finished paying out in between, the price was edited), stop before any
+    // prompt reaches the phone: M-Pesa must never ask for a different sum
+    // than the screen did.
+    if (dto.expected_total !== undefined && dto.expected_total !== totalPaid) {
+      this.logger.warn(`[PAY] total changed: shown=${dto.expected_total} now=${totalPaid} post=${dto.post_id}`);
+      throw new ConflictException(
+        'PRICE_CHANGED: The total for this job has changed. Check the new total and pay again.',
+      );
+    }
 
     // Materials Advance: refused here, before anything exists, unless the job
     // qualifies (switch on, KES 10,000+, verified provider). Same fee: the

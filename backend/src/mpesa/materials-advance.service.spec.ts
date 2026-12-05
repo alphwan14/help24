@@ -66,6 +66,9 @@ function world(init: {
     }
     if (table === 'transactions') return { data: { id: 'tx1', status: state.txStatus }, error: null };
     if (table === 'posts') {
+      // The repeat-job check (repeat-hire.ts) lists the pair's past jobs:
+      // none here, so the quote is at the normal fee.
+      if (ops.some((o) => o.method === 'eq' && o.args[0] === 'author_user_id')) return { data: [], error: null };
       return {
         data: { id: 'p1', title: 'Roof repair', price: init.price ?? 10_000, author_user_id: 'client1', selected_provider_id: 'prov1' },
         error: null,

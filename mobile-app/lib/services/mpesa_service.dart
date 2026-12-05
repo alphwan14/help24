@@ -89,6 +89,7 @@ class MpesaService {
     required String buyerUserId,
     required String buyerPhone,
     bool materialsAdvance = false,
+    int? expectedTotal,
   }) async {
     final normalized = normalizeKenyanNumber(buyerPhone);
     if (normalized == null) {
@@ -102,6 +103,9 @@ class MpesaService {
       'buyer_user_id': buyerUserId,
       // Sent only when chosen, so the request is byte-for-byte what it was otherwise.
       if (materialsAdvance) 'materials_advance': true,
+      // The total the screen showed. The server refuses, before any prompt,
+      // if it would charge anything else.
+      if (expectedTotal != null) 'expected_total': expectedTotal,
     };
 
     debugPrint('[MpesaService] POST ${ApiConfig.initiatePayment} post=$postId buyer=$buyerUserId');
@@ -239,6 +243,30 @@ class MpesaService {
         statusCode: response.statusCode);
   }
 
+  /// What paying for this job costs, exactly as the server will charge it.
+  /// Throws [MpesaException] when it cannot be known: the payment screen then
+  /// says so and offers a retry, rather than showing a total of its own that
+  /// the M-Pesa prompt might contradict.
+  static Future<PaymentQuote> fetchQuote({
+    required String postId,
+    required String userId,
+  }) async {
+    final http.Response response;
+    try {
+      final uri = Uri.parse('${ApiConfig.paymentQuote}/$postId')
+          .replace(queryParameters: {'user_id': userId});
+      response = await api.get(uri).timeout(_timeout);
+    } catch (e) {
+      debugPrint('[MpesaService] quote network error: $e');
+      rethrow;
+    }
+    if (response.statusCode == 200) {
+      return PaymentQuote.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+    }
+    throw MpesaException(_extractErrorMessage(response.statusCode, response.body),
+        statusCode: response.statusCode);
+  }
+
   /// Can this job be paid with Materials Advance? Null when it cannot be
   /// known (offline, an older backend, any error): the payment screen then
   /// simply does not offer it, and paying the normal way is unaffected.
@@ -285,6 +313,39 @@ class MpesaService {
     }
     throw MpesaException(_extractErrorMessage(response.statusCode, response.body),
         statusCode: response.statusCode);
+  }
+}
+
+/// GET /mpesa/quote/:postId: the job, the fee, the total, and why the fee is
+/// what it is. The one source of the numbers on the payment screen.
+class PaymentQuote {
+  final int jobAmount;
+  final int fee;
+  final int total;
+
+  /// True when the fee is a repeat job's: Help24's M-Pesa cost, not 5%.
+  final bool isRepeat;
+
+  /// Hire again: the provider has not accepted, so nothing can be paid yet.
+  final bool awaitingProvider;
+
+  const PaymentQuote({
+    required this.jobAmount,
+    required this.fee,
+    required this.total,
+    required this.isRepeat,
+    required this.awaitingProvider,
+  });
+
+  factory PaymentQuote.fromJson(Map<String, dynamic> json) {
+    int n(String k) => (json[k] as num?)?.round() ?? 0;
+    return PaymentQuote(
+      jobAmount: n('job_amount'),
+      fee: n('fee'),
+      total: n('total'),
+      isRepeat: json['fee_basis'] == 'repeat',
+      awaitingProvider: json['awaiting_provider'] == true,
+    );
   }
 }
 

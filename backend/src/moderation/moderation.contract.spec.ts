@@ -57,6 +57,9 @@ describe('moderation contract — which routes a restriction can close', () => {
     expect(restricted).toEqual({
       'JobsController.notifyApplication': 'apply',
       'JobsController.selectProvider': 'hire',
+      // Hire again: sending a job to someone is hiring; accepting it is applying.
+      'JobsController.requestHireAgain': 'hire',
+      'JobsController.acceptHireAgain': 'apply',
       'JobsController.markComplete': 'complete',
       'MpesaController.initiatePayment': 'pay',
       'NotificationsController.chatMessage': 'message',
@@ -81,6 +84,9 @@ describe('moderation contract — which routes a restriction can close', () => {
       'JobsController.archive',
       'JobsController.getLifecycle',
       'JobsController.getReceipt',
+      // Declining or withdrawing a Hire again request creates nothing; a
+      // restricted member must still be able to back out of one.
+      'JobsController.closeHireAgain',
       // Materials Advance: sending money already paid for on this job settles
       // the deal, like approve; blocking it would strand the provider's materials.
       'MpesaController.releaseAdvance',

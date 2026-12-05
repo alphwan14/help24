@@ -205,7 +205,13 @@ describe('auth contract — money and third-party-impact routes are protected', 
     ['JobsController', 'selectProvider'],
     ['JobsController', 'notifyApplication'],
     ['JobsController', 'archive'],
+    // Hire again puts a job in a provider's work list and a push on their phone.
+    ['JobsController', 'requestHireAgain'],
+    ['JobsController', 'acceptHireAgain'],
+    ['JobsController', 'closeHireAgain'],
     ['MpesaController', 'initiatePayment'],
+    // Answers whether the caller hired this provider before.
+    ['MpesaController', 'paymentQuote'],
     ['NotificationsController', 'chatMessage'],
     ['ReviewsController', 'create'],
     ['DisputesPublicController', 'create'],

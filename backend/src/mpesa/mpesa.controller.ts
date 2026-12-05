@@ -140,6 +140,20 @@ export class MpesaController {
   }
 
   /**
+   * What paying for one job costs: job, fee, total, and whether the fee is the
+   * normal 5% or a repeat job at Help24's M-Pesa cost. The payment screen shows
+   * this, never a number it worked out itself. Only the customer who posted
+   * the job; the service checks that, and binding stops a caller asking as
+   * someone else (the answer says whether they hired this provider before).
+   */
+  @Get('quote/:postId')
+  @RateLimit('payments:read')
+  @Auth('query.user_id')
+  paymentQuote(@Param('postId') postId: string, @Query('user_id') userId: string) {
+    return this.mpesa.quote(postId, userId);
+  }
+
+  /**
    * Materials Advance for one job: can it be used, and what would it be
    * (payment screen). Only the customer who posted the job; the service checks
    * that, and binding stops a caller asking as someone else.

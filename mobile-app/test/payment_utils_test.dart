@@ -54,4 +54,38 @@ void main() {
       expect(feeRuleText.contains('—'), isFalse); // no em dash
     });
   });
+
+  group('repeat job: only what M-Pesa costs Help24', () {
+    // REPEAT GOLDEN TABLE. backend/src/mpesa/fee.spec.ts holds the same rows.
+    const repeatGolden = [
+      [100, 23],
+      [1000, 23],
+      [1001, 41],
+      [2500, 41],
+      [2501, 62],
+      [5000, 62],
+      [10000, 104],
+      [20000, 158],
+      [50000, 255],
+    ];
+    for (final row in repeatGolden) {
+      test('a repeat KES ${row[0]} job pays KES ${row[1]}', () {
+        expect(mpesaCostKes(row[0].toDouble()), row[1]);
+        expect(repeatJobFee(row[0].toDouble()), row[1].toDouble());
+      });
+    }
+
+    test('never more than a first job; the normal fee above the table', () {
+      for (var job = 100; job <= 60000; job += 13) {
+        expect(repeatJobFee(job.toDouble()) <= calculatePlatformFee(job.toDouble()), isTrue);
+      }
+      expect(mpesaCostKes(50001), isNull);
+      expect(repeatJobFee(80000), 1000);
+    });
+
+    test('the explanation is plain copy', () {
+      expect(repeatFeeRuleText.contains('—'), isFalse);
+      expect(repeatFeeRuleText, contains('M-Pesa'));
+    });
+  });
 }

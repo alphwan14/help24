@@ -1,4 +1,4 @@
-import { calculateFee, calculateTotal, FEE_MAX_KES, FEE_MIN_KES } from './fee';
+import { calculateFee, calculateTotal, FEE_MAX_KES, FEE_MIN_KES, MPESA_COST_TABLE, mpesaCostKes, quoteFee } from './fee';
 
 /**
  * THE GOLDEN TABLE. mobile-app/test/payment_utils_test.dart holds the same
@@ -60,5 +60,58 @@ describe('calculateFee: 5% of the job, minimum KES 30, maximum KES 1,000', () =>
 
   it('refuses a job below the minimum payment', () => {
     expect(() => calculateFee(99)).toThrow(RangeError);
+  });
+});
+
+/**
+ * REPEAT GOLDEN TABLE. mobile-app/test/payment_utils_test.dart holds the same
+ * rows. [job, repeat fee]: Help24's M-Pesa cost from the owner tariff table,
+ * charged at the first row at or above the job.
+ */
+const REPEAT_GOLDEN: Array<[number, number]> = [
+  [100, 23],
+  [1_000, 23],
+  [1_001, 41],
+  [2_500, 41],
+  [2_501, 62],
+  [5_000, 62],
+  [10_000, 104],
+  [20_000, 158],
+  [50_000, 255],
+];
+
+describe('quoteFee: a repeat job pays only what M-Pesa costs Help24', () => {
+  it.each(REPEAT_GOLDEN)('a repeat KES %i job pays KES %i', (job, fee) => {
+    expect(mpesaCostKes(job)).toBe(fee);
+    expect(quoteFee(job, { repeat: true })).toEqual({ fee, basis: 'repeat' });
+  });
+
+  it('a first job pays the normal 5% rule', () => {
+    for (const [job, fee] of GOLDEN) expect(quoteFee(job, { repeat: false })).toEqual({ fee, basis: 'standard' });
+  });
+
+  it('a repeat never costs more than a first job', () => {
+    for (let job = 100; job <= 60_000; job += 13) {
+      expect(quoteFee(job, { repeat: true }).fee).toBeLessThanOrEqual(calculateFee(job));
+    }
+  });
+
+  it('above the tariff table a repeat pays the normal fee, not an unchecked number', () => {
+    expect(mpesaCostKes(50_001)).toBeNull();
+    expect(quoteFee(80_000, { repeat: true })).toEqual({ fee: FEE_MAX_KES, basis: 'standard' });
+  });
+
+  it('never makes a dearer repeat job cheaper in total', () => {
+    let last = 0;
+    for (let job = 100; job <= 60_000; job += 1) {
+      const total = job + quoteFee(job, { repeat: true }).fee;
+      if (total <= last) throw new Error(`cliff at KES ${job}`);
+      last = total;
+    }
+  });
+
+  it('the table is the one the 5% rule was checked against', () => {
+    // fee.spec.ts "covers the M-Pesa cost": same owner tariff points.
+    expect(MPESA_COST_TABLE.map(([, c]) => c)).toEqual([23, 41, 62, 104, 158, 255]);
   });
 });

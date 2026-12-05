@@ -29,6 +29,62 @@ export const FEE_MAX_KES = 1_000;
 /** The smallest job Help24 takes payment for; mpesa.service.ts refuses below it too. */
 const MIN_JOB_KES = 100;
 
+/**
+ * What M-Pesa charges Help24 to take one job's payment in (STK Push) and send
+ * it out to the provider (B2C), from the owner's tariff table (2026-11-10):
+ * [job up to KES, combined cost in KES]. Each job is charged the cost of the
+ * first row at or above it, so the figure is never below what M-Pesa takes.
+ *
+ * Owner decision 2026-12-05: a REPEAT job (the customer already has a
+ * completed, paid-out job with the same provider) pays exactly this cost and
+ * nothing more, and the app shows the number. Going around Help24 then saves
+ * the customer almost nothing and costs them the protection.
+ *
+ * BEFORE MPESA_ENV=production: replace these rows with the Safaricom tariff on
+ * Help24's own shortcode (Paybill and Till are charged differently). The
+ * table stops at KES 50,000; above it the cost is not known, so a repeat job
+ * pays the normal fee rather than a number nobody has checked.
+ *
+ * MIRRORED in mobile-app/lib/utils/payment_utils.dart (mpesaCostTable).
+ */
+export const MPESA_COST_TABLE: ReadonlyArray<readonly [number, number]> = [
+  [1_000, 23],
+  [2_500, 41],
+  [5_000, 62],
+  [10_000, 104],
+  [20_000, 158],
+  [50_000, 255],
+];
+
+/** Help24's M-Pesa cost for a job of [amount], or null above the table. */
+export function mpesaCostKes(amount: number): number | null {
+  const job = Math.round(amount);
+  for (const [upTo, cost] of MPESA_COST_TABLE) {
+    if (job <= upTo) return cost;
+  }
+  return null;
+}
+
+/** Why the fee is what it is: the normal 5% rule, or a repeat job at cost. */
+export type FeeBasis = 'standard' | 'repeat';
+
+export interface FeeQuote {
+  fee: number;
+  basis: FeeBasis;
+}
+
+/**
+ * The fee for a job, given whether it is a repeat with the same provider.
+ * A repeat job pays Help24's M-Pesa cost, never more than the normal fee.
+ */
+export function quoteFee(amount: number, opts: { repeat: boolean }): FeeQuote {
+  const standard = calculateFee(amount);
+  if (!opts.repeat) return { fee: standard, basis: 'standard' };
+  const cost = mpesaCostKes(amount);
+  if (cost === null || cost >= standard) return { fee: standard, basis: 'standard' };
+  return { fee: cost, basis: 'repeat' };
+}
+
 export function calculateFee(amount: number): number {
   if (amount < MIN_JOB_KES) {
     throw new RangeError(`Amount must be at least ${MIN_JOB_KES} KES (received ${amount})`);
