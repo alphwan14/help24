@@ -102,6 +102,21 @@ What the marker is not: a security boundary. The author can edit their own
 post's attributes, so stripping it would let them pay before the provider said
 yes. That only risks the customer's own money, which is held and refundable.
 
+## Shipped (2026-12-05)
+
+- Backend: PRs #55, #56, #57 live (`71da3f8`). Migration 149
+  (`provider_labels`) applied with the owner's approval; baseline refreshed.
+- App: Shorebird 1.0.14 Patch 3, verified on the published APK.
+- From the S20+ test (#57), two owner decisions that reach beyond Hire again:
+  - **A customer deleting ANY job before payment takes the provider off it**
+    (`attributes._unassigned_before_payment` keeps who it was), so a
+    cancellation never lowers a provider's completion rate. `job_cancelled`
+    opens the job in the app.
+  - **Payout destinations' "switched off" 503 logs as INFO**
+    (`FeatureDisabledException`); a real outage 503 is still an ERROR.
+- The test provider's record (`alphlincoln18`) was repaired with one approved
+  row update after the test's delete had lowered it (67% again).
+
 ## Shipping order
 
 1. **Backend first.** The app's payment screen calls `/mpesa/quote`; an app

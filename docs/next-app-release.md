@@ -26,16 +26,21 @@ Build in WSL from a commit, never from Windows:
 
 ## Waiting
 
-Nothing since 1.0.14 Patch 2.
+Nothing since 1.0.14 Patch 3.
 
-## Shipped as 1.0.14+15 Patches 1 and 2 (2026-12-04)
+Before `MPESA_ENV=production`: raise `ops.min_version` past a build that
+carries Patch 3. An unpatched 1.0.14 shows the 5% fee on a repeat job while the
+server charges less (docs/hire-again.md, "Shipping order").
+
+## Shipped as 1.0.14+15 Patches 1 to 3 (2026-12-04, 2026-12-05)
 
 | Patch | Shorebird | From | Change | Verified |
 |---|---|---|---|---|
+| 3 | id 879703, arm64 1,576,576 bytes | main `71da3f8` (PRs #55, #56, #57; backend live first) | Hire again; Activity → Providers (hired before, saved, private names); payment screen shows the server's quote, repeat jobs at Help24's M-Pesa cost; avatars disk-cached and decoded at drawn size; `job_cancelled` and the Hire again notices open the job; carries Patches 1 and 2 | Device-tested first on a Windows arm64 release-signed build (both test accounts on the S20+). Built in WSL first time (lean recipe, `--allow-asset-diffs` after checking no new icons and no native/asset/pubspec change since `d9bd2a7`). S20+, published APK (`a251e53f…`): start 1 downloaded patch 3, start 2 `active path …/patches/3`, Providers tab present |
 | 1 | id 877144, 545,790 bytes | `c572bbb` (PR #52) | Sheets: every handle drags its sheet away | S20+, published APK, `patches/1` active (session help24-c8) |
 | 2 | 660,706 bytes | main `e10d6da` (PR #51 + #52) | Chat notification Reply / Mark as read go through the NestJS API (`/notifications/chat-read`, `/notifications/chat-reply`, backend `7ff6a82` live first) instead of writing to Supabase; carries Patch 1 | S20+, published APK, `patches/2` active; Mark as read on a test chat answered 404 from the API (fake chat id), i.e. the new route |
 
-Both Dart only: no native, dependency, icon or asset changes against `d9bd2a7`.
+All three Dart only: no native, dependency, icon or asset changes against `d9bd2a7`.
 
 ## Shipped as 1.0.14+15 (2026-12-04)
 
