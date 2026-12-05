@@ -130,6 +130,11 @@ Once the PR with the workflow is merged, tell Claude "backup secrets are set". C
 
 ### 7. Make sure failures reach you
 
+- **GitHub's schedule is not dependable.** On 2026-12-05 the 00:17 run never started, and GitHub sends no email for a run that never happens. The Cloudflare Worker `help24-backup-watch` (`workers/help24-backup-watch/`) covers both gaps:
+  - At **03:47 Nairobi** it starts the backup if R2 has none for today.
+  - At **07:00 Nairobi**, if there is still none, it retries once and **emails alphwan14@gmail.com**.
+
+  It needs a GitHub token that can only run workflows in this repository; see its `DEPLOY.md`. **No email means a backup exists for that day.**
 - GitHub emails failed **scheduled** runs to the person who last edited the workflow's schedule. Check **github.com → Settings → Notifications → Actions** is on.
 - GitHub pauses scheduled workflows in public repositories after **60 days with no commits**, and emails a warning first. If that happens, open **Actions → Database backup → Enable workflow**.
 
