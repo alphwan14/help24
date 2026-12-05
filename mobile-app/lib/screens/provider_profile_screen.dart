@@ -9,6 +9,7 @@ import '../models/user_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart' show NetworkHealth;
 import '../services/hire_again_service.dart';
+import '../services/post_service.dart';
 import '../services/reputation_service.dart';
 import '../services/saved_service.dart';
 import '../services/user_profile_service.dart';
@@ -25,6 +26,7 @@ import '../widgets/profile_widgets.dart';
 import '../widgets/reputation_widgets.dart';
 import 'hire_again_screen.dart';
 import 'messages_screen.dart';
+import 'post_detail_screen.dart';
 
 /// The public provider profile — the destination "View Profile" never had.
 ///
@@ -102,32 +104,44 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
     final uid = context.read<AuthProvider>().currentUserId;
     if (uid != null && uid.isNotEmpty) {
       SavedService.instance.ensureLoaded(uid);
-      if (uid != widget.providerId) _loadHireOptions(uid);
     }
   }
 
-  Future<void> _loadHireOptions(String uid) async {
+  /// Whether the viewer can hire this provider again, as part of the page's
+  /// one load, so the bottom bar is drawn once in its final shape (it used to
+  /// appear as "Message" and grow a "Hire again" button a moment later). Any
+  /// failure is "no": the profile never waits on or fails because of it.
+  Future<HireAgainOptions?> _fetchHireOptions() async {
+    final uid = context.read<AuthProvider>().currentUserId ?? '';
+    if (uid.isEmpty || uid == widget.providerId) return null;
     try {
       final options = await HireAgainService.options(userId: uid, providerId: widget.providerId);
-      if (mounted && options.available) setState(() => _hireOptions = options);
+      return options.available ? options : null;
     } catch (e) {
       debugPrint('[HireAgain] options failed provider=${widget.providerId}: $e');
+      return null;
     }
   }
 
-  void _hireAgain() {
+  Future<void> _hireAgain() async {
     final options = _hireOptions;
     if (options == null) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => HireAgainScreen(providerId: widget.providerId, options: options),
-      ),
-    ).then((_) {
-      // A request sent from there is now pending: ask again so the bar says so.
+    final navigator = Navigator.of(context);
+    // Already asked: open that request, where it can be followed or withdrawn.
+    final pending = options.pendingPostId;
+    final post = pending == null
+        ? null
+        : await PostService.getPostById(pending).catchError((Object _) => null);
+    if (!mounted) return;
+    final Future<void> done = post != null
+        ? navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)))
+        : openHireAgain(context, providerId: widget.providerId, options: options);
+    done.then((_) async {
+      // A request sent, withdrawn or answered there: ask again so the bar
+      // says what is true now ("Request sent" or "Hire again").
       if (!mounted) return;
-      final uid = context.read<AuthProvider>().currentUserId;
-      if (uid != null && uid.isNotEmpty) _loadHireOptions(uid);
+      final fresh = await _fetchHireOptions();
+      if (mounted) setState(() => _hireOptions = fresh);
     });
   }
 
@@ -144,10 +158,12 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
         UserProfileService.getPublicProfile(widget.providerId),
         ReputationService.getReputation(widget.providerId),
         ReputationService.getProviderReviews(widget.providerId, limit: 5),
+        _fetchHireOptions(),
       ]);
       if (!mounted) return;
       final page = results[2] as ProviderReviewsPage;
       setState(() {
+        _hireOptions = results[3] as HireAgainOptions?;
         _profile = results[0] as UserModel?;
         _reputation = results[1] as ProviderReputation?;
         _reviews = page.reviews;
@@ -386,16 +402,22 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
                           ),
                         ),
                         const SizedBox(width: AppSpace.md),
+                        // Equal halves: at a third of the width "Message"
+                        // wrapped onto two lines on the S20+ (2026-12-05).
                         Expanded(
-                          flex: 2,
                           child: SizedBox(
                             height: 52,
-                            child: FilledButton(
-                              onPressed: _hireAgain,
-                              child: Text(_hireOptions!.pendingPostId != null
-                                  ? 'Request sent'
-                                  : 'Hire again'),
-                            ),
+                            child: _hireOptions!.pendingPostId != null
+                                // Already asked: the same quiet button as on
+                                // Activity → Providers; it opens the request.
+                                ? OutlinedButton(
+                                    onPressed: _hireAgain,
+                                    child: const Text('Request sent'),
+                                  )
+                                : FilledButton(
+                                    onPressed: _hireAgain,
+                                    child: const Text('Hire again'),
+                                  ),
                           ),
                         ),
                       ],

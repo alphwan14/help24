@@ -10,6 +10,7 @@ import 'primitives.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
+import '../utils/avatar_images.dart';
 import '../utils/photo_urls.dart';
 
 // =============================================================================
@@ -161,18 +162,26 @@ class ProfileAvatar extends StatelessWidget {
                 ),
               ),
             )
+          // Same rules as post photos (utils/avatar_images.dart): no fade and
+          // no spinner, so a face already on the phone paints at once instead
+          // of "loading" on every screen (it faded in over 500 ms each time),
+          // and decoded at the size drawn, not 1024 px.
           : CachedNetworkImage(
               imageUrl: displayPhotoUrl(imageUrl),
               width: size,
               height: size,
               fit: BoxFit.cover,
+              memCacheWidth: avatarDecodeWidth(context, size),
+              fadeInDuration: Duration.zero,
+              fadeOutDuration: Duration.zero,
+              placeholderFadeInDuration: Duration.zero,
               placeholder: (_, __) => Center(
-                child: SizedBox(
-                  width: size * 0.3,
-                  height: size * 0.3,
-                  child: const CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white70,
+                child: Text(
+                  _initials,
+                  style: TextStyle(
+                    color: showGradient ? Colors.white : AppTheme.primaryAccent,
+                    fontSize: size * 0.36,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),

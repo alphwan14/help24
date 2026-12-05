@@ -33,6 +33,7 @@ export type NotificationType =
   | 'hire_again_requested'       // provider: a past customer sent them a job
   | 'hire_again_accepted'        // customer: the provider said yes; pay to start
   | 'hire_again_declined'        // customer: the provider said no
+  | 'hire_again_withdrawn'       // provider: the customer withdrew (or deleted) the request
   | 'promotion_payment_received' // promotion paid; campaign queued for review
   | 'promotion_live'             // campaign approved and now serving
   | 'promotion_rejected'         // moderation rejected the campaign

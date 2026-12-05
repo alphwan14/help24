@@ -18,7 +18,15 @@ import { deriveSettlementState } from './settlement-state';
 import { AdvanceRow, advancePaidOut, canRelease, isMissingTable } from '../mpesa/advance';
 import { autoApproveDeadline, autoApproveHours } from './auto-approval';
 import { POST_IMAGES_BUCKET, postPhotoPaths } from './post-photos';
-import { HireAgainState, hireAgainState, readHireAgainMarker } from './hire-again';
+import { HIRE_AGAIN_KEY, HireAgainState, hireAgainState, readHireAgainMarker } from './hire-again';
+
+/**
+ * Reserved post attribute (leading `_`, ignored by the app's attribute
+ * display): the provider a job was assigned to when its customer deleted it
+ * before payment. They come off selected_provider_id so the cancellation is
+ * not counted against them; this keeps who it was for history and support.
+ */
+export const UNASSIGNED_BEFORE_PAYMENT_KEY = '_unassigned_before_payment';
 
 @Injectable()
 export class JobsService {
@@ -723,7 +731,7 @@ export class JobsService {
 
     const { data: post } = await this.supabase.client
       .from('posts')
-      .select('id, author_user_id, selected_provider_id, status, archived_at')
+      .select('id, author_user_id, selected_provider_id, status, archived_at, attributes')
       .eq('id', postId)
       .single();
     if (!post) throw new NotFoundException(`Post ${postId} not found.`);
@@ -818,16 +826,47 @@ export class JobsService {
     const cancelWorkflow = post.status === 'assigned' && !!providerId;
     if (cancelWorkflow) update.status = 'cancelled';
 
+    // The customer cancelling before anyone paid is not the provider's doing,
+    // so the provider comes off the post. A cancelled post that still names
+    // them counts as a concluded job they did not complete
+    // (fn_recompute_provider_reputation) and lowered their completion rate.
+    // Owner decision 2026-12-05, after the S20+ test showed it.
+    // Who it was is kept on the post (attributes) for history and support.
+    // Hire again requests end exactly like Withdraw (hire-again.ts).
+    const hireMarker = readHireAgainMarker(post.attributes);
+    if (cancelWorkflow && providerId) {
+      update.selected_provider_id = null;
+      const attributes = { ...((post.attributes as Record<string, unknown>) ?? {}) };
+      if (hireMarker && !hireMarker.closed) {
+        attributes[HIRE_AGAIN_KEY] = { ...hireMarker, closed: 'withdrawn', closed_at: now };
+      } else {
+        attributes[UNASSIGNED_BEFORE_PAYMENT_KEY] = { provider_id: providerId, at: now };
+      }
+      update.attributes = attributes;
+    }
+
     await this.supabase.client.from('posts').update(update).eq('id', postId);
 
     if (cancelWorkflow && providerId) {
-      await this.notifications.send({
-        userId: providerId,
-        type: 'job_cancelled',
-        title: 'Job Cancelled',
-        body: 'A client removed a job you were selected for before payment was made.',
-        data: { post_id: postId },
-      });
+      await this.notifications.send(
+        hireMarker && !hireMarker.closed
+          ? {
+              // The provider is off the post now, so this opens the job
+              // itself, not its lifecycle (which they can no longer read).
+              userId: providerId,
+              type: 'hire_again_withdrawn',
+              title: 'Request withdrawn',
+              body: 'The customer withdrew a job they sent you directly.',
+              data: { post_id: postId },
+            }
+          : {
+              userId: providerId,
+              type: 'job_cancelled',
+              title: 'Job Cancelled',
+              body: 'A client removed a job you were selected for before payment was made.',
+              data: { post_id: postId },
+            },
+      );
     }
 
     this.logger.log(`[ARCHIVE] post=${postId} by=${userId} status=${update.status ?? post.status}`);

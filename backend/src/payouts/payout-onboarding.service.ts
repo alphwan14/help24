@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { normalizeMsisdn } from '../common/phone/msisdn';
+import { FeatureDisabledException } from '../common/feature-disabled.exception';
 import { PayoutAuditService } from './payout-audit.service';
 import {
   OTP_RESEND_COOLDOWN_MS,
@@ -80,7 +81,8 @@ export class PayoutOnboardingService {
   /** Called by every route: the whole surface is behind the rollout flag. */
   assertEnabled(): void {
     if (!this.enabled) {
-      throw new ServiceUnavailableException(
+      // A deliberate "off": still 503 (the app's off signal), logged as INFO.
+      throw new FeatureDisabledException(
         'Payout destinations are not enabled on this server yet.',
       );
     }
