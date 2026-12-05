@@ -1,0 +1,33 @@
+# help24-backup-watch: starts the nightly backup if GitHub's schedule did
+# not, and emails the owner when a night passes with no backup.
+# Deploy steps and how to test: DEPLOY.md
+name = "help24-backup-watch"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+
+# No public surface: no routes, no workers.dev URL, no preview URLs.
+workers_dev = false
+preview_urls = false
+
+[triggers]
+# UTC. Must match DISPATCH_CRON and WATCH_CRON in src/logic.js.
+crons = ["47 0 * * *", "0 4 * * *"]
+
+[observability]
+# Logs carry only cron names, counts, HTTP statuses and backup file names.
+enabled = true
+
+[vars]
+GITHUB_REPO = "alphwan14/help24"
+WORKFLOW_FILE = "db-backup.yml"
+ALERT_FROM = "backups@help24.co.ke"
+ALERT_TO = "alphwan14@gmail.com"
+
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "help24-db-backups"
+
+# Can only ever send to this address (verified in Email Routing 2026-09-12).
+[[send_email]]
+name = "ALERT_EMAIL"
+destination_address = "alphwan14@gmail.com"
