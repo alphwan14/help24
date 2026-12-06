@@ -4,6 +4,7 @@ import { ErrorState } from "@/components/moderation/States";
 import { getCurrentAdmin } from "@/lib/api";
 import { loadSecurityFeed, type FeedItem, type FeedPage } from "@/lib/security-feed";
 import { CATEGORY_FILTERS, WHO_FILTERS, categoryFilter, personFilter, whoFilter } from "@/lib/security-format";
+import PersonAvatar from "@/components/PersonAvatar";
 
 export const dynamic = "force-dynamic";
 
@@ -187,6 +188,7 @@ function Row({ item, personHref }: { item: FeedItem; personHref: string | null }
           aria-hidden
           className={["mt-1.5 h-2 w-2 shrink-0 rounded-full", failed ? "bg-critical-500" : item.category === "admin_action" ? "bg-info-500" : "bg-gray-300"].join(" ")}
         />
+        <PersonAvatar name={name} size={28} />
         <div className="min-w-0 flex-1">
           <p className="text-[13.5px] text-gray-900 leading-snug">
             {personHref ? (

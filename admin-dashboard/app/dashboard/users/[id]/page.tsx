@@ -8,6 +8,8 @@ import { loadMember, type MemberProfile, type Section } from "@/lib/member-profi
 import { ACCOUNT_STATUS_LABELS, ACCOUNT_STATUS_STYLES, fmtDate, fmtDateTime } from "@/lib/moderation-labels";
 import { fmtKes } from "@/lib/post-display";
 import { ratingLabel } from "@/lib/reputation";
+import PersonAvatar from "@/components/PersonAvatar";
+import { maskMediaUrl } from "@/lib/media-link";
 
 // One person, now: their activity and money must not be a minute old.
 export const dynamic = "force-dynamic";
@@ -125,14 +127,13 @@ function Header({ m }: { m: MemberProfile }) {
   return (
     <section className="card p-4 sm:p-5 space-y-4">
       <div className="flex items-start gap-4">
-        {photo ? (
-          // eslint-disable-next-line @next/next/no-img-element -- member photos are on Supabase/Google hosts
-          <img src={photo} alt="" className="h-14 w-14 rounded-full object-cover bg-gray-100 shrink-0" />
-        ) : (
-          <div className="h-14 w-14 rounded-full bg-gray-100 text-gray-500 flex items-center justify-center text-lg font-semibold shrink-0">
-            {name.charAt(0).toUpperCase()}
-          </div>
-        )}
+        {/* Their photo, under admin.help24.co.ke, else initials (PersonAvatar). */}
+        <span className="relative shrink-0">
+          <PersonAvatar name={name} src={maskMediaUrl(photo || null)} size={64} />
+          {state === "online" && (
+            <span className="absolute bottom-0.5 right-0.5 h-3.5 w-3.5 rounded-full bg-positive-500 ring-2 ring-surface" aria-label="Online now" />
+          )}
+        </span>
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-bold text-gray-900 leading-tight">{name}</h2>
           {u.profession && <p className="text-[13px] text-gray-500 mt-0.5">{u.profession}</p>}

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState, useTransition } from "react";
 import { FilterLink, FilterResults, FilterScope } from "@/components/FilterTransition";
 import PersonAvatar from "@/components/PersonAvatar";
+import RowMenu, { copyText, type RowMenuItem } from "@/components/RowMenu";
 import { agoLabel } from "@/lib/activity";
 import { bulkSupport, markSupportRead, setSupportJunk, setSupportStatus } from "@/lib/support-actions";
 import type {
@@ -388,69 +388,25 @@ function Row({
           </p>
         )}
       </Link>
-      <RowMenu c={c} inJunk={inJunk} />
+      <RowActions c={c} inJunk={inJunk} />
     </li>
   );
 }
 
 /* ── The ⋯ menu ────────────────────────────────────────────────────────── */
 
-function RowMenu({ c, inJunk }: { c: ConversationListItem; inJunk: boolean }) {
+function RowActions({ c, inJunk }: { c: ConversationListItem; inJunk: boolean }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const [copied, setCopied] = useState(false);
   const [pending, startTransition] = useTransition();
-  const button = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
   const href = `/dashboard/inbox/${c.id}`;
-  const WIDTH = 208;
-
-  // Drawn in a portal, fixed to the screen: inside the list it would be cut
-  // off by <main>'s scroll box on the last rows (as the period picker was).
-  useLayoutEffect(() => {
-    if (!open) return;
-    const r = button.current?.getBoundingClientRect();
-    if (!r) return;
-    const height = 6 * 36 + 12;
-    const below = r.bottom + 4 + height < window.innerHeight;
-    setPos({
-      top: below ? r.bottom + 4 : Math.max(8, r.top - 4 - height),
-      left: Math.min(Math.max(8, r.right - WIDTH), window.innerWidth - WIDTH - 8),
-    });
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (!menu.current?.contains(t) && !button.current?.contains(t)) close();
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [open]);
-
-  const act = (job: () => Promise<{ ok: boolean }>) => {
-    setOpen(false);
+  const act = (job: () => Promise<{ ok: boolean }>) =>
     startTransition(async () => {
       await job();
       router.refresh();
     });
-  };
-
-  const items: Array<{ label: string; onSelect: () => void }> = [
-    { label: "Open", onSelect: () => (setOpen(false), router.push(href)) },
-    { label: "Reply", onSelect: () => (setOpen(false), router.push(`${href}#reply`)) },
+  const items: RowMenuItem[] = [
+    { label: "Open", onSelect: () => router.push(href) },
+    { label: "Reply", onSelect: () => router.push(`${href}#reply`) },
     c.unread
       ? { label: "Mark as read", onSelect: () => act(() => markSupportRead(c.id, true)) }
       : { label: "Mark as unread", onSelect: () => act(() => markSupportRead(c.id, false)) },
@@ -460,60 +416,9 @@ function RowMenu({ c, inJunk }: { c: ConversationListItem; inJunk: boolean }) {
     inJunk || c.junk_at
       ? { label: "Not junk", onSelect: () => act(() => setSupportJunk(c.id, false)) }
       : { label: "Move to junk", onSelect: () => act(() => setSupportJunk(c.id, true)) },
-    {
-      label: copied ? "Link copied" : "Copy link",
-      onSelect: () => {
-        void navigator.clipboard?.writeText(`${window.location.origin}${href}`).then(() => {
-          setCopied(true);
-          setTimeout(() => {
-            setCopied(false);
-            setOpen(false);
-          }, 900);
-        });
-      },
-    },
+    { label: "Copy link", onSelect: () => void copyText(`${window.location.origin}${href}`) },
   ];
-
-  return (
-    <>
-      <button
-        ref={button}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`More actions for ${c.subject}`}
-        onClick={() => setOpen((o) => !o)}
-        disabled={pending}
-        className={`relative z-10 -mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-200/60 hover:text-gray-900 ${open ? "bg-gray-200/60 text-gray-900" : ""}`}
-      >
-        <DotsIcon className="h-[18px] w-[18px]" />
-      </button>
-      {open &&
-        pos &&
-        createPortal(
-          <div
-            ref={menu}
-            role="menu"
-            aria-label={`Actions for ${c.subject}`}
-            className="fixed z-[70] rounded-xl border border-gray-200 bg-surface p-1.5 shadow-lg"
-            style={{ top: pos.top, left: pos.left, width: WIDTH }}
-          >
-            {items.map((it) => (
-              <button
-                key={it.label}
-                type="button"
-                role="menuitem"
-                onClick={it.onSelect}
-                className="flex h-9 w-full items-center rounded-lg px-3 text-left text-[13.5px] text-gray-700 hover:bg-gray-100 hover:text-gray-900"
-              >
-                {it.label}
-              </button>
-            ))}
-          </div>,
-          document.body,
-        )}
-    </>
-  );
+  return <RowMenu items={items} label={`More actions for ${c.subject}`} disabled={pending} />;
 }
 
 /* ── Empty states ──────────────────────────────────────────────────────── */
@@ -544,16 +449,6 @@ function SearchIcon({ className }: { className?: string }) {
   return (
     <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden>
       <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
-    </svg>
-  );
-}
-
-function DotsIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <circle cx="5" cy="12" r="1.8" />
-      <circle cx="12" cy="12" r="1.8" />
-      <circle cx="19" cy="12" r="1.8" />
     </svg>
   );
 }
