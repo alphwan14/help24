@@ -140,8 +140,7 @@ export const NAV: NavSection[] = [
     href: "/dashboard/users",
     base: "/dashboard/users",
     pages: [
-      { label: "All users", href: "/dashboard/users", keywords: "people accounts" },
-      { label: "Active", href: "/dashboard/users/active" },
+      { label: "All users", href: "/dashboard/users", keywords: "people accounts members active online providers search" },
       { label: "Admin roles", href: "/dashboard/users/admins", keywords: "staff invites logins" },
       { label: "Security log", href: "/dashboard/users/security", keywords: "audit sign-in login ip device activity access" },
     ],

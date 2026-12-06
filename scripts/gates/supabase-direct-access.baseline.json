@@ -88,9 +88,6 @@
     "table": 1,
     "supabase_auth": 1
   },
-  "admin-dashboard/app/dashboard/users/active/page.tsx": {
-    "table": 1
-  },
   "admin-dashboard/app/dashboard/users/admins/page.tsx": {
     "table": 1
   },

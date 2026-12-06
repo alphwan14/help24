@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { AdminRole, AdminUser, LinkCandidate, PendingInvite } from "@/lib/api";
 import PersonPicker from "@/components/PersonPicker";
 import { ACTIVITY_LABELS, ACTIVITY_MEANING, ACTIVITY_STYLES, activityState, agoLabel, lastActiveAt } from "@/lib/activity";
+import PersonAvatar from "@/components/PersonAvatar";
 import {
   sendInvite,
   revokeInvite,
@@ -295,11 +296,16 @@ export default function AdminsManager({
                 return (
                   <tr key={a.id} className="hover:bg-gray-50/60">
                     <td className="px-4 py-3">
-                      <p className="font-medium text-gray-900">
-                        {a.name || "—"}
-                        {isSelf && <span className="ml-2 text-xs text-green-600">you</span>}
-                      </p>
-                      <p className="text-xs text-gray-400">{a.email}</p>
+                      <div className="flex items-center gap-3">
+                        <PersonAvatar name={a.name || a.email} size={32} />
+                        <div className="min-w-0">
+                          <p className="font-medium text-gray-900">
+                            {a.name || "—"}
+                            {isSelf && <span className="ml-2 text-xs text-green-600">you</span>}
+                          </p>
+                          <p className="text-xs text-gray-400">{a.email}</p>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <select
