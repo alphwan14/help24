@@ -8,8 +8,8 @@ import 'api_client.dart';
 
 /// Hire again: send a new job straight to a provider you have already
 /// finished a paid job with. They accept or decline; then it is paid and
-/// protected like any job, at the repeat-job fee (only what M-Pesa charges
-/// Help24). Every call goes through the Help24 API (NestJS-first rule).
+/// protected like any job, at the lower repeat-job fee (3%, at most KES 500).
+/// Every call goes through the Help24 API (NestJS-first rule).
 ///
 /// Backend: backend/src/jobs/hire-again.service.ts.
 

@@ -1,4 +1,4 @@
-import { calculateFee, calculateTotal, FEE_MAX_KES, FEE_MIN_KES, MPESA_COST_TABLE, mpesaCostKes, quoteFee } from './fee';
+import { calculateFee, calculateRepeatFee, calculateTotal, FEE_MAX_KES, FEE_MIN_KES, MPESA_COST_TABLE, mpesaCostKes, quoteFee } from './fee';
 
 /**
  * THE GOLDEN TABLE. mobile-app/test/payment_utils_test.dart holds the same
@@ -65,25 +65,32 @@ describe('calculateFee: 5% of the job, minimum KES 30, maximum KES 1,000', () =>
 
 /**
  * REPEAT GOLDEN TABLE. mobile-app/test/payment_utils_test.dart holds the same
- * rows. [job, repeat fee]: Help24's M-Pesa cost from the owner tariff table,
- * charged at the first row at or above the job.
+ * rows. [job, repeat fee]: 3% of the job, min KES 30, max KES 500, never more
+ * than the normal fee (owner decision 2026-12-07).
  */
 const REPEAT_GOLDEN: Array<[number, number]> = [
-  [100, 23],
-  [1_000, 23],
-  [1_001, 41],
-  [2_500, 41],
-  [2_501, 62],
-  [5_000, 62],
-  [10_000, 104],
-  [20_000, 158],
-  [50_000, 255],
+  [100, 30], // floor (the normal fee is 30 too)
+  [1_000, 30], // 3% meets the floor
+  [1_050, 32], // 31.5 rounds up
+  [1_234, 37], // 37.02
+  [2_500, 75],
+  [5_000, 150],
+  [10_000, 300],
+  [16_650, 500], // 499.5 rounds up to the cap
+  [20_000, 500], // capped
+  [50_000, 500],
+  [150_000, 500],
 ];
 
-describe('quoteFee: a repeat job pays only what M-Pesa costs Help24', () => {
+describe('repeat jobs: 3%, minimum KES 30, maximum KES 500', () => {
   it.each(REPEAT_GOLDEN)('a repeat KES %i job pays KES %i', (job, fee) => {
-    expect(mpesaCostKes(job)).toBe(fee);
-    expect(quoteFee(job, { repeat: true })).toEqual({ fee, basis: 'repeat' });
+    expect(calculateRepeatFee(job)).toBe(fee);
+  });
+
+  it('a repeat is a discount only where it lowers the fee; small jobs pay the same KES 30', () => {
+    expect(quoteFee(2_500, { repeat: true })).toEqual({ fee: 75, basis: 'repeat' });
+    expect(quoteFee(50_000, { repeat: true })).toEqual({ fee: 500, basis: 'repeat' });
+    expect(quoteFee(500, { repeat: true })).toEqual({ fee: 30, basis: 'standard' });
   });
 
   it('a first job pays the normal 5% rule', () => {
@@ -91,14 +98,16 @@ describe('quoteFee: a repeat job pays only what M-Pesa costs Help24', () => {
   });
 
   it('a repeat never costs more than a first job', () => {
-    for (let job = 100; job <= 60_000; job += 13) {
-      expect(quoteFee(job, { repeat: true }).fee).toBeLessThanOrEqual(calculateFee(job));
+    for (let job = 100; job <= 200_000; job += 13) {
+      expect(calculateRepeatFee(job)).toBeLessThanOrEqual(calculateFee(job));
     }
   });
 
-  it('above the tariff table a repeat pays the normal fee, not an unchecked number', () => {
+  it('still earns more than M-Pesa costs Help24 on every job in the owner tariff table', () => {
+    // The point of the 2026-12-07 change: protection is work, so a repeat job
+    // must never be done at cost or below.
+    for (const [job, cost] of MPESA_COST_TABLE) expect(calculateRepeatFee(job)).toBeGreaterThan(cost);
     expect(mpesaCostKes(50_001)).toBeNull();
-    expect(quoteFee(80_000, { repeat: true })).toEqual({ fee: FEE_MAX_KES, basis: 'standard' });
   });
 
   it('never makes a dearer repeat job cheaper in total', () => {
@@ -108,10 +117,5 @@ describe('quoteFee: a repeat job pays only what M-Pesa costs Help24', () => {
       if (total <= last) throw new Error(`cliff at KES ${job}`);
       last = total;
     }
-  });
-
-  it('the table is the one the 5% rule was checked against', () => {
-    // fee.spec.ts "covers the M-Pesa cost": same owner tariff points.
-    expect(MPESA_COST_TABLE.map(([, c]) => c)).toEqual([23, 41, 62, 104, 158, 255]);
   });
 });

@@ -735,13 +735,15 @@ class _IdleView extends StatelessWidget {
           isSmall: true,
           tooltip: q.isRepeat ? repeatFeeRuleText : feeRuleText,
         ),
-        // A repeat job says why its fee is small, and that the number is
-        // Help24's own cost, not a discount off something.
+        // A repeat job says why its fee is lower, and by how much. Both
+        // numbers are the server's; the normal fee is worked out here only
+        // from a backend too old to send it.
         if (q.isRepeat) ...[
           const SizedBox(height: AppSpace.sm),
           Text(
-            'Repeat job: you pay only what M-Pesa charges Help24, '
-            '${formatPriceDisplay(q.fee.toDouble())}.',
+            'Repeat job with this provider: '
+            '${formatPriceDisplay(q.fee.toDouble())} instead of '
+            '${formatPriceDisplay((q.standardFee ?? calculatePlatformFee(q.jobAmount.toDouble())).toDouble())}.',
             style: const TextStyle(
                 color: AppTheme.successGreen, fontSize: 12.5, height: 1.4),
           ),

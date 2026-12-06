@@ -1730,7 +1730,7 @@ class _AuthorCard extends StatelessWidget {
                 // Disk-cached and decoded at 48 dp, not a plain NetworkImage
                 // that downloaded the face again every session (2026-12-05).
                 backgroundImage: post.authorAvatar.isNotEmpty
-                    ? avatarImageProvider(context, post.authorAvatar, size: 48)
+                    ? smallAvatarProvider(post.authorAvatar)
                     : null,
                 child: post.authorAvatar.isEmpty
                     ? Text(

@@ -30,22 +30,32 @@ export const FEE_MAX_KES = 1_000;
 const MIN_JOB_KES = 100;
 
 /**
+ * A REPEAT job (the customer already has a completed, paid-out job with the
+ * same provider) pays a lower protection fee: 3% of the job, minimum KES 30,
+ * maximum KES 500, and never more than the normal fee.
+ *
+ * Owner decision 2026-12-07, replacing 2026-12-05's "only Help24's M-Pesa
+ * cost": protection still costs Help24 work (holding the money, disputes,
+ * support), so every repeat job must still earn something. The biggest cut is
+ * on big jobs, where going around Help24 is most tempting (KES 1,000 normally,
+ * KES 500 on a repeat). The KES 30 floor keeps small jobs above M-Pesa cost.
+ *
+ * MIRRORED in mobile-app/lib/utils/payment_utils.dart (repeatJobFee). Change
+ * both together; fee.spec.ts and payment_utils_test.dart pin one table.
+ */
+export const REPEAT_FEE_RATE_PERCENT = 3;
+export const REPEAT_FEE_MIN_KES = 30;
+export const REPEAT_FEE_MAX_KES = 500;
+
+/**
  * What M-Pesa charges Help24 to take one job's payment in (STK Push) and send
  * it out to the provider (B2C), from the owner's tariff table (2026-11-10):
- * [job up to KES, combined cost in KES]. Each job is charged the cost of the
- * first row at or above it, so the figure is never below what M-Pesa takes.
- *
- * Owner decision 2026-12-05: a REPEAT job (the customer already has a
- * completed, paid-out job with the same provider) pays exactly this cost and
- * nothing more, and the app shows the number. Going around Help24 then saves
- * the customer almost nothing and costs them the protection.
+ * [job up to KES, combined cost in KES]. Not a price any more: fee.spec.ts
+ * uses it to prove both fees clear M-Pesa's cost on every row.
  *
  * BEFORE MPESA_ENV=production: replace these rows with the Safaricom tariff on
- * Help24's own shortcode (Paybill and Till are charged differently). The
- * table stops at KES 50,000; above it the cost is not known, so a repeat job
- * pays the normal fee rather than a number nobody has checked.
- *
- * MIRRORED in mobile-app/lib/utils/payment_utils.dart (mpesaCostTable).
+ * Help24's own shortcode (Paybill and Till are charged differently), and
+ * re-run fee.spec.ts.
  */
 export const MPESA_COST_TABLE: ReadonlyArray<readonly [number, number]> = [
   [1_000, 23],
@@ -73,16 +83,26 @@ export interface FeeQuote {
   basis: FeeBasis;
 }
 
+/** The repeat-job fee: 3% of the job, min KES 30, max KES 500, never above the normal fee. */
+export function calculateRepeatFee(amount: number): number {
+  const standard = calculateFee(amount);
+  // amount * 3 is an exact integer, so half-shilling cases round the same way
+  // Dart's round() does on the app side.
+  const percent = Math.round((Math.round(amount) * REPEAT_FEE_RATE_PERCENT) / 100);
+  const repeat = Math.min(REPEAT_FEE_MAX_KES, Math.max(REPEAT_FEE_MIN_KES, percent));
+  return Math.min(repeat, standard);
+}
+
 /**
  * The fee for a job, given whether it is a repeat with the same provider.
- * A repeat job pays Help24's M-Pesa cost, never more than the normal fee.
+ * `basis` is 'repeat' only when the repeat rule actually lowers the fee (on a
+ * small job both come to KES 30, and that is the normal fee).
  */
 export function quoteFee(amount: number, opts: { repeat: boolean }): FeeQuote {
   const standard = calculateFee(amount);
   if (!opts.repeat) return { fee: standard, basis: 'standard' };
-  const cost = mpesaCostKes(amount);
-  if (cost === null || cost >= standard) return { fee: standard, basis: 'standard' };
-  return { fee: cost, basis: 'repeat' };
+  const repeat = calculateRepeatFee(amount);
+  return repeat < standard ? { fee: repeat, basis: 'repeat' } : { fee: standard, basis: 'standard' };
 }
 
 export function calculateFee(amount: number): number {

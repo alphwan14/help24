@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -30,7 +29,7 @@ import '../utils/feed_scope.dart';
 import '../utils/proximity.dart';
 import '../utils/feed_images.dart';
 import '../utils/post_photos.dart';
-import '../utils/photo_urls.dart';
+import '../utils/avatar_images.dart';
 import 'connectivity_provider.dart' show NetworkHealth;
 
 class AppProvider extends ChangeNotifier implements SessionScoped {
@@ -2129,7 +2128,12 @@ class AppProvider extends ChangeNotifier implements SessionScoped {
       if (url.isEmpty || !_warmedAvatarUrls.add(url)) continue;
       started++;
       try {
-        CachedNetworkImageProvider(displayPhotoUrl(url)).resolve(ImageConfiguration.empty);
+        // The shared small-avatar entry (utils/avatar_images.dart), not the
+        // full photo: it is the exact image every card, the job screen and
+        // chat paint, so the face is there the moment a post opens. (Warming
+        // the full size downloaded the file but left the screen to decode a
+        // second, smaller copy, which showed as initials then the photo.)
+        smallAvatarProvider(url).resolve(ImageConfiguration.empty);
       } catch (_) {
         // Never let a bad URL disturb the provider.
       }

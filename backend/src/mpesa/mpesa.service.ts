@@ -13,7 +13,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { B2cNotSentError, DarajaService } from './daraja.service';
 import { EventsService } from '../events/events.service';
 import { EVENT_TYPES } from '../events/event.types';
-import { FeeBasis, mpesaCostKes, quoteFee } from './fee';
+import { FeeBasis, calculateFee, quoteFee } from './fee';
 import { lastJobTogether } from './repeat-hire';
 import { hireAgainAwaitingProvider, readHireAgainMarker } from '../jobs/hire-again';
 import { InitiatePaymentDto } from './dto/initiate-payment.dto';
@@ -135,7 +135,7 @@ export class MpesaService {
 
   // ── Fee and quote ──────────────────────────────────────────────────────────
 
-  /** The fee this customer pays for this job: 5% normally, Help24's M-Pesa cost on a repeat. */
+  /** The fee this customer pays for this job: 5% normally, the lower repeat fee (fee.ts) on a repeat. */
   private async feeFor(
     amount: number,
     clientId: string,
@@ -171,8 +171,8 @@ export class MpesaService {
     fee: number;
     total: number;
     fee_basis: FeeBasis;
-    /** Help24's M-Pesa cost for this job, shown on a repeat; null above the tariff table. */
-    mpesa_cost: number | null;
+    /** The normal 5% fee for this job, so a repeat can show what it saves. */
+    standard_fee: number;
     /** Hire again: the provider has not said yes yet, so there is nothing to pay. */
     awaiting_provider: boolean;
   }> {
@@ -198,7 +198,7 @@ export class MpesaService {
       fee,
       total: amount + fee,
       fee_basis: basis,
-      mpesa_cost: mpesaCostKes(amount),
+      standard_fee: calculateFee(amount),
       awaiting_provider: await this.awaitingProvider(post),
     };
   }
@@ -279,7 +279,7 @@ export class MpesaService {
       );
     }
 
-    // A repeat job with the same provider pays only Help24's M-Pesa cost
+    // A repeat job with the same provider pays the lower repeat fee
     // (fee.ts quoteFee). Same rule the quote endpoint shows before paying.
     const { fee, basis } = await this.feeFor(amount, dto.buyer_user_id, post.selected_provider_id as string, dto.post_id);
     const totalPaid = amount + fee;

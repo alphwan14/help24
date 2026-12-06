@@ -17,7 +17,7 @@ Help24 on a repeat job has to save the customer almost nothing.
 4. The customer sees "Waiting for Kamau to accept" and can **Withdraw**.
 5. After a yes, it is an ordinary job: pay, escrow, completion, review.
 6. On the payment screen a repeat job shows
-   "Repeat job: you pay only what M-Pesa charges Help24, KES 41."
+   "Repeat job with this provider: KES 75 instead of KES 125."
 
 ## My providers (Activity → Providers)
 
@@ -37,34 +37,34 @@ Not built: a private label for a provider ("Kamau, fundi wa maji, Kilimani").
 Owner question 2026-12-05. Recommended as a label beside the real name, never
 replacing it, seen only by the customer. It needs a small migration.
 
-## The repeat-job fee (owner decision 2026-12-05)
+## The repeat-job fee (owner decision 2026-12-07)
 
 A job is a **repeat** when the customer already has a job with the same
 provider that they approved and that paid out (`payout_pending` or
 `released`). How that job was made does not matter.
 
-A repeat job's protection fee is **Help24's M-Pesa cost and nothing more**:
+A repeat job pays **3% of the job, minimum KES 30, maximum KES 500**, and never
+more than the normal fee (5%, minimum KES 30, maximum KES 1,000):
 
-| Job up to KES | Repeat fee | First-job fee for comparison |
-|---|---|---|
-| 1,000 | 23 | 30 to 50 |
-| 2,500 | 41 | up to 125 |
-| 5,000 | 62 | up to 250 |
-| 10,000 | 104 | up to 500 |
-| 20,000 | 158 | up to 1,000 |
-| 50,000 | 255 | 1,000 |
-| above 50,000 | the normal fee (cost not checked) | 1,000 |
+| Job | Normal fee | Repeat fee | Help24 keeps on a repeat, after M-Pesa |
+|---|---|---|---|
+| KES 500 | 30 | 30 (no discount: both at the floor) | about 7 |
+| KES 2,500 | 125 | 75 | about 34 |
+| KES 10,000 | 500 | 300 | about 196 |
+| KES 50,000 | 1,000 | 500 | about 245 |
 
-The rows are the owner's tariff table from 2026-11-10, which the 5% rule was
-checked against. Each job pays the first row at or above it, so the fee is never
-below the cost.
+Why: on 2026-12-05 a repeat paid only Help24's M-Pesa cost. The owner changed
+it on 2026-12-07 because protection is still work (holding the money,
+disputes, support), so every repeat job must still earn something. The biggest
+cut is on big jobs, where going around Help24 is most tempting.
 
-**Before `MPESA_ENV=production`:** replace the rows with the Safaricom tariff on
-Help24's own shortcode (Paybill and Till are charged differently). The table
-lives in two places that must agree: `MPESA_COST_TABLE` in
-`backend/src/mpesa/fee.ts` (charged) and `mpesaCostTable` in
-`mobile-app/lib/utils/payment_utils.dart` (form preview only). Both test suites
-pin the same repeat table.
+The rule lives in two places that must agree: `calculateRepeatFee` in
+`backend/src/mpesa/fee.ts` (charged) and `repeatJobFee` in
+`mobile-app/lib/utils/payment_utils.dart` (Hire again form preview only; the
+payment screen shows the server's quote). Both test suites pin one table.
+`fee.spec.ts` also proves the repeat fee clears the owner's M-Pesa cost table
+on every row. **Before `MPESA_ENV=production`:** replace that cost table with
+the Safaricom tariff on Help24's own shortcode and re-run it.
 
 ## How it is built (no migration)
 

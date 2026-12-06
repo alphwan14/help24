@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../models/chat_person.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/tokens.dart';
+import '../../utils/avatar_images.dart';
 import '../../utils/photo_urls.dart';
 
 /// A chat partner's face, from the best source this phone has:
@@ -49,7 +50,9 @@ class PersonAvatar extends StatelessWidget {
             width: size,
             height: size,
             fit: BoxFit.cover,
-            memCacheWidth: cacheSize,
+            // The shared small-avatar decode, so a conversation's face warmed
+            // by AppProvider is the one painted (utils/avatar_images.dart).
+            memCacheWidth: avatarDecodeWidth(context, size),
             fadeInDuration: Duration.zero,
             fadeOutDuration: Duration.zero,
             placeholderFadeInDuration: Duration.zero,

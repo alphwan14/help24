@@ -323,8 +323,12 @@ class PaymentQuote {
   final int fee;
   final int total;
 
-  /// True when the fee is a repeat job's: Help24's M-Pesa cost, not 5%.
+  /// True when the fee is a repeat job's lower fee, not the normal 5%.
   final bool isRepeat;
+
+  /// The normal 5% fee for this job, so a repeat can say what it saves. Null
+  /// from a backend before 2026-12-07; the screen then works it out.
+  final int? standardFee;
 
   /// Hire again: the provider has not accepted, so nothing can be paid yet.
   final bool awaitingProvider;
@@ -335,6 +339,7 @@ class PaymentQuote {
     required this.total,
     required this.isRepeat,
     required this.awaitingProvider,
+    this.standardFee,
   });
 
   factory PaymentQuote.fromJson(Map<String, dynamic> json) {
@@ -345,6 +350,7 @@ class PaymentQuote {
       total: n('total'),
       isRepeat: json['fee_basis'] == 'repeat',
       awaitingProvider: json['awaiting_provider'] == true,
+      standardFee: (json['standard_fee'] as num?)?.round(),
     );
   }
 }
