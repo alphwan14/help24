@@ -58,6 +58,7 @@ import 'services/support_photo_cache.dart';
 import 'services/terms_acceptance.dart';
 import 'screens/terms_acceptance_screen.dart';
 import 'theme/app_theme.dart';
+import 'utils/avatar_images.dart';
 import 'utils/error_mapper.dart';
 import 'utils/plain_copy.dart';
 import 'theme/system_bars.dart';
@@ -657,6 +658,10 @@ class _Help24AppState extends State<Help24App> with WidgetsBindingObserver {
       if (context.mounted) _openNotificationsScreen(context);
       return;
     }
+    // Not from the feed, so nothing warmed the author's face: decode it first
+    // (a few ms when it is on disk, never more than 350 ms) so the job opens
+    // with it rather than initials that turn into a photo.
+    await warmSmallAvatar(post.authorAvatar);
     await navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)));
   }
 

@@ -164,7 +164,7 @@ export class MaterialsAdvanceService {
       providerIdVerified: providerId ? await this.providerIdVerified(providerId) : false,
     });
     // Same fee initiatePayment charges: a repeat job with this provider pays
-    // Help24's M-Pesa cost instead of 5% (fee.ts quoteFee).
+    // the lower repeat fee instead of 5% (fee.ts quoteFee).
     const repeat = providerId ? (await lastJobTogether(this.supabase, userId, providerId, { excludePostId: postId })) !== null : false;
     const fee = jobAmount >= 100 ? quoteFee(jobAmount, { repeat }).fee : 0;
     return {

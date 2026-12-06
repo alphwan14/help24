@@ -11,6 +11,7 @@ import '../services/post_service.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
+import '../utils/avatar_images.dart';
 import '../utils/notification_sections.dart';
 import '../widgets/loading_empty_offline.dart';
 import '../utils/time_utils.dart';
@@ -546,6 +547,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       messenger.showSnackBar(const SnackBar(content: Text('This request is no longer available.')));
       return;
     }
+    // Opened from a notification, so the feed never warmed the author's face.
+    await warmSmallAvatar(post.authorAvatar);
+    if (!mounted) return;
     await _push(PostDetailScreen(post: post));
   }
 

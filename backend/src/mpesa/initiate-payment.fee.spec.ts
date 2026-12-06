@@ -5,7 +5,7 @@ import { HIRE_AGAIN_KEY } from '../jobs/hire-again';
 
 /**
  * What initiatePayment charges, and when it refuses before any M-Pesa prompt:
- * - a repeat job with the same provider pays Help24's M-Pesa cost, not 5%;
+ * - a repeat job with the same provider pays the repeat fee (3%, max 500), not 5%;
  * - a Hire again request is not payable until the provider says yes;
  * - a total that no longer matches what the screen showed stops the payment.
  * The quote endpoint answers with the same numbers.
@@ -85,16 +85,16 @@ describe('initiatePayment: the fee', () => {
     expect(daraja.stkPush).toHaveBeenCalledWith(expect.objectContaining({ amount: 2_625 }));
   });
 
-  it('a repeat job pays only Help24\'s M-Pesa cost', async () => {
+  it('a repeat job pays the lower repeat fee (3%, max KES 500)', async () => {
     const { service, created, daraja } = build({ repeat: true });
     await service.initiatePayment(pay()).catch(() => undefined);
-    expect(created[0]).toMatchObject({ amount: 2_500, fee: 41, totalPaid: 2_541 });
-    expect(daraja.stkPush).toHaveBeenCalledWith(expect.objectContaining({ amount: 2_541 }));
+    expect(created[0]).toMatchObject({ amount: 2_500, fee: 75, totalPaid: 2_575 });
+    expect(daraja.stkPush).toHaveBeenCalledWith(expect.objectContaining({ amount: 2_575 }));
   });
 
   it('the quote shows exactly what will be charged', async () => {
     await expect(build({ repeat: true }).service.quote(POST, CLIENT)).resolves.toEqual({
-      job_amount: 2_500, fee: 41, total: 2_541, fee_basis: 'repeat', mpesa_cost: 41, awaiting_provider: false,
+      job_amount: 2_500, fee: 75, total: 2_575, fee_basis: 'repeat', standard_fee: 125, awaiting_provider: false,
     });
     await expect(build({ repeat: false }).service.quote(POST, CLIENT)).resolves.toMatchObject({
       fee: 125, total: 2_625, fee_basis: 'standard',
@@ -114,7 +114,7 @@ describe('initiatePayment: the fee', () => {
 
   it('goes ahead when the total matches', async () => {
     const { service, daraja } = build({ repeat: true });
-    await service.initiatePayment(pay({ expected_total: 2_541 })).catch(() => undefined);
+    await service.initiatePayment(pay({ expected_total: 2_575 })).catch(() => undefined);
     expect(daraja.stkPush).toHaveBeenCalled();
   });
 });
@@ -133,6 +133,6 @@ describe('initiatePayment: Hire again', () => {
   it('is payable once they have, at the repeat fee', async () => {
     const { service, created } = build({ hireAgain: true, accepted: true, repeat: true });
     await service.initiatePayment(pay()).catch(() => undefined);
-    expect(created[0]).toMatchObject({ fee: 41, totalPaid: 2_541 });
+    expect(created[0]).toMatchObject({ fee: 75, totalPaid: 2_575 });
   });
 });

@@ -4,6 +4,7 @@ import '../models/post_model.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
+import '../utils/avatar_images.dart';
 import '../utils/photo_urls.dart';
 
 /// Spacing constants for card layout (8–12px system).
@@ -156,9 +157,12 @@ class MarketplaceAvatar extends StatelessWidget {
           // Never a visible load: zero fade so warmed/disk-cached avatars
           // paint the same frame as the card; the rare cold fetch sits on the
           // initials placeholder — no spinner.
+          // The shared small-avatar decode (utils/avatar_images.dart): the
+          // entry AppProvider warms, and the one the job screen paints.
           child: CachedNetworkImage(
             imageUrl: displayPhotoUrl(imageUrl!),
             fit: BoxFit.cover,
+            memCacheWidth: avatarDecodeWidth(context, size),
             fadeInDuration: Duration.zero,
             fadeOutDuration: Duration.zero,
             placeholderFadeInDuration: Duration.zero,

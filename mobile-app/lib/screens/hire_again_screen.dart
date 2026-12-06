@@ -39,7 +39,7 @@ Future<void> openHireAgain(
 ///
 /// The provider gets it straight away and accepts or declines; nobody else
 /// sees it. Once they accept, it is paid and protected like any job, and the
-/// protection fee is only what M-Pesa charges Help24 (a repeat job). The form
+/// protection fee is the lower repeat fee (3%, at most KES 500). The form
 /// shows that number as the price is typed, from the same table the server
 /// charges by; the payment screen then shows the server's own quote.
 class HireAgainScreen extends StatefulWidget {
@@ -306,7 +306,9 @@ class _HireAgainScreenState extends State<HireAgainScreen> {
           const SizedBox(height: AppSpace.xs),
           Text(
             fee < calculatePlatformFee(price.toDouble())
-                ? 'A repeat job costs only what M-Pesa charges Help24. '
+                ? 'A repeat job has a lower fee: '
+                    '${formatPriceDisplay(fee)} instead of '
+                    '${formatPriceDisplay(calculatePlatformFee(price.toDouble()))}. '
                     'Total if they accept at this price: ${formatPriceDisplay(price + fee)}.'
                 : 'Total if they accept at this price: ${formatPriceDisplay(price + fee)}.',
             style: TextStyle(color: c.contentSecondary, fontSize: 13, height: 1.45),

@@ -199,7 +199,7 @@ class _Who extends StatelessWidget {
         CircleAvatar(
           radius: 22,
           backgroundColor: AppTheme.primaryAccent.withValues(alpha: 0.15),
-          backgroundImage: avatar != null ? avatarImageProvider(context, avatar, size: 44) : null,
+          backgroundImage: avatar != null ? smallAvatarProvider(avatar) : null,
           child: avatar == null
               ? Text(provider.displayName[0].toUpperCase(),
                   style: const TextStyle(color: AppTheme.primaryAccent, fontWeight: FontWeight.w700))
