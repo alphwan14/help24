@@ -37,6 +37,8 @@ export function createFakeSupport({ personByEmail }) {
       label, status: "open", subject, contact_email: email.toLowerCase(), contact_name: name,
       user_id: personByEmail(email)?.id ?? null, started_by: startedBy, reply_via: replyVia, member_read_at: null,
       last_message_at: now(), created_at: now(),
+      // Migration 150: an admin's own thread starts read; a member's starts unread.
+      staff_read_at: startedBy === "staff" ? now() : null, last_member_message_at: startedBy === "member" ? now() : null, junk_at: null,
     };
     conversations.push(c);
     return c;
@@ -72,6 +74,17 @@ export function createFakeSupport({ personByEmail }) {
     return { id: m.id, delivery: "sent", delivery_error: null };
   };
 
+  /** The backend's generated column (migration 150). */
+  const unreadOf = (c) => !c.staff_read_at || (!!c.last_member_message_at && c.last_member_message_at > c.staff_read_at);
+  const applyAction = (c, action, admin) => {
+    if (action === "read") c.staff_read_at = now();
+    if (action === "unread") c.staff_read_at = null;
+    if (action === "junk") (c.junk_at = now()), (c.junk_by = admin.id);
+    if (action === "unjunk") (c.junk_at = null), (c.junk_by = null);
+    if (action === "close") c.status = "closed";
+    if (action === "reopen") c.status = "open";
+  };
+
   return {
     mailOut,
     pushOut,
@@ -98,6 +111,7 @@ export function createFakeSupport({ personByEmail }) {
             : "support";
       const c = open({ email: from, name, subject, startedBy: "member", label });
       messages.push({ id: randomUUID(), conversation_id: c.id, author: "member", admin_id: null, internal: false, channel: "email", body: text, full_body: null, sender_verified: verified, attachment_count: attachments, delivery: null, delivery_error: null, created_at: now() });
+      c.last_member_message_at = now();
       return c;
     },
     /** Handles /admin/support/*; `admin` is the token's admin. Returns the response, or null if not ours. */
@@ -105,20 +119,40 @@ export function createFakeSupport({ personByEmail }) {
       if (method === "GET" && p === "/admin/support/conversations") {
         const status = url.searchParams.get("status");
         const label = url.searchParams.get("label");
+        const folder = url.searchParams.get("folder");
+        const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
         // Without a label: support@ and info@ only; security@ and dataprotection@ are listed on their own.
         const inScope = (c) => (label ? c.label === label : !SEPARATE.includes(c.label));
+        const matches = (c) =>
+          !q || q.length < 2 ||
+          [c.subject, c.contact_name, c.contact_email, c.ref].some((v) => (v ?? "").toLowerCase().includes(q)) ||
+          messages.some((m) => m.conversation_id === c.id && m.body.toLowerCase().includes(q));
         const list = conversations
-          .filter((c) => (status ? c.status === status : true) && inScope(c))
+          .filter((c) => (folder === "junk" ? c.junk_at : !c.junk_at))
+          .filter((c) => (folder === "unread" ? unreadOf(c) : true))
+          .filter((c) => (status ? c.status === status : true) && inScope(c) && matches(c))
           .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at))
           .map((c) => {
             const last = messages.filter((m) => m.conversation_id === c.id && !m.internal).at(-1);
-            return { ...c, preview: last ? { author: last.author, body: last.body.slice(0, 160) } : null };
+            return { ...c, unread: unreadOf(c), preview: last ? { author: last.author, body: last.body.slice(0, 160) } : null, photo_url: personByEmail(c.contact_email)?.photo ?? null };
           });
+        const live = conversations.filter((c) => !c.junk_at);
         const counts = { open: 0, waiting: 0, closed: 0 };
-        for (const c of conversations.filter(inScope)) counts[c.status]++;
+        for (const c of live.filter(inScope)) counts[c.status]++;
         const open_by_label = { support: 0, general: 0, security: 0, dataprotection: 0 };
-        for (const c of conversations) if (c.status === "open") open_by_label[c.label]++;
-        return send(200, { counts, open_by_label, conversations: list });
+        const unread_by_label = { support: 0, general: 0, security: 0, dataprotection: 0 };
+        for (const c of live) {
+          if (c.status === "open") open_by_label[c.label]++;
+          if (unreadOf(c)) unread_by_label[c.label]++;
+        }
+        const unread = live.filter((c) => inScope(c) && unreadOf(c)).length;
+        const junk = conversations.filter((c) => inScope(c) && c.junk_at).length;
+        return send(200, { counts, unread, junk, open_by_label, unread_by_label, conversations: list });
+      }
+      if (method === "POST" && p === "/admin/support/conversations/bulk") {
+        const ids = [...new Set(body.ids ?? [])];
+        for (const c of conversations.filter((x) => ids.includes(x.id))) applyAction(c, body.action, admin);
+        return send(200, { action: body.action, updated: ids.length });
       }
       if (method === "POST" && p === "/admin/support/conversations") {
         if (!body.email || !body.subject?.trim() || !body.body?.trim()) return apiFail(400, "Write a message first.");
@@ -132,11 +166,19 @@ export function createFakeSupport({ personByEmail }) {
       const c = conversations.find((x) => x.id === m[1]);
       if (!c) return apiFail(404, "Conversation not found.");
       const rest = m[2] ?? "";
+      if (method === "POST" && rest === "/read") {
+        applyAction(c, body.read ? "read" : "unread", admin);
+        return send(200, { id: c.id, unread: unreadOf(c) });
+      }
+      if (method === "POST" && rest === "/junk") {
+        applyAction(c, body.junk ? "junk" : "unjunk", admin);
+        return send(200, { id: c.id, junk: !!c.junk_at });
+      }
       if (method === "GET" && rest === "") {
         const person = c.user_id ? personByEmail(c.contact_email) : null;
         return send(200, {
-          conversation: c,
-          member: person ? { id: person.id, name: null, email: person.email, phone_number: null, created_at: "2026-09-01T08:00:00Z", last_seen: null } : null,
+          conversation: { ...c, unread: unreadOf(c) },
+          member: person ? { id: person.id, name: null, email: person.email, phone_number: null, created_at: "2026-09-01T08:00:00Z", last_seen: null, photo_url: person.photo ?? null } : null,
           messages: messages.filter((x) => x.conversation_id === c.id).map((x) => ({ ...x, admin_name: x.admin_id ? admin.name : null })),
         });
       }

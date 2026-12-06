@@ -26,16 +26,32 @@ export type Conversation = {
   member_read_at: string | null;
   last_message_at: string;
   created_at: string;
+  /** Migration 150, shared by the team: never opened, or the member wrote since. */
+  unread?: boolean;
+  /** In the Junk folder since; out of every other list. */
+  junk_at?: string | null;
 };
+
+/** What the Inbox can be narrowed to besides a status (migration 150). */
+export type InboxFolder = "unread" | "junk";
+
+/** One action on several conversations (the Inbox's selection bar). */
+export type BulkAction = "read" | "unread" | "junk" | "unjunk" | "close" | "reopen";
 
 export type ConversationListItem = Conversation & {
   preview: { author: "member" | "staff"; body: string } | null;
+  /** The member's profile photo, when the sender has a Help24 account. */
+  photo_url?: string | null;
 };
 
 export type SupportList = {
   counts: Record<ConversationStatus, number>;
+  /** Unread and Junk, in the same scope as counts (migration 150). */
+  unread?: number;
+  junk?: number;
   /** Conversations needing a reply, per inbox (absent from an older backend). */
   open_by_label?: Record<InboxLabel, number>;
+  unread_by_label?: Record<InboxLabel, number>;
   conversations: ConversationListItem[];
 };
 
@@ -64,6 +80,7 @@ export type SupportMember = {
   phone_number: string | null;
   created_at: string | null;
   last_seen: string | null;
+  photo_url?: string | null;
 };
 
 export type SupportThread = {
@@ -78,10 +95,17 @@ export const STATUS_LABELS: Record<ConversationStatus, string> = {
   closed: "Closed",
 };
 
-export function getSupportList(filter: { status?: ConversationStatus; label?: InboxLabel }): Promise<SupportList> {
+export function getSupportList(filter: {
+  status?: ConversationStatus;
+  label?: InboxLabel;
+  folder?: InboxFolder;
+  q?: string;
+}): Promise<SupportList> {
   const q = new URLSearchParams();
   if (filter.status) q.set("status", filter.status);
   if (filter.label) q.set("label", filter.label);
+  if (filter.folder) q.set("folder", filter.folder);
+  if (filter.q) q.set("q", filter.q);
   const qs = q.toString();
   return adminRequest<SupportList>(`/admin/support/conversations${qs ? `?${qs}` : ""}`);
 }

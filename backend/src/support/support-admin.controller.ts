@@ -5,7 +5,15 @@ import { AdminContext } from '../admin/auth/admin-role';
 import { AdminAuth } from '../common/auth/auth.decorator';
 import { RateLimit } from '../common/rate-limit/rate-limit.decorator';
 import { SupportService } from './support.service';
-import { ListConversationsQueryDto, StartConversationDto, SupportStatusDto, SupportTextDto } from './dto/support.dto';
+import {
+  ListConversationsQueryDto,
+  StartConversationDto,
+  SupportBulkDto,
+  SupportJunkDto,
+  SupportReadDto,
+  SupportStatusDto,
+  SupportTextDto,
+} from './dto/support.dto';
 
 /**
  * The dashboard's Inbox (migration 138). Every admin role works it: answering
@@ -23,6 +31,15 @@ export class SupportAdminController {
   @Roles('support_agent')
   list(@Query() query: ListConversationsQueryDto) {
     return this.support.list(query);
+  }
+
+  /** Several conversations at once (the Inbox's selection bar). Declared
+   *  before conversations/:id so "bulk" is never read as an id. */
+  @Post('conversations/bulk')
+  @Roles('support_agent')
+  @HttpCode(HttpStatus.OK)
+  bulk(@Body() dto: SupportBulkDto, @CurrentAdmin() admin: AdminContext) {
+    return this.support.bulk(dto.ids, dto.action, admin);
   }
 
   @Post('conversations')
@@ -63,5 +80,21 @@ export class SupportAdminController {
   @Roles('support_agent')
   setStatus(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: SupportStatusDto) {
     return this.support.setStatus(id, dto.status);
+  }
+
+  /** Read or unread for the whole team (migration 150). Opening a thread reads it. */
+  @Post('conversations/:id/read')
+  @Roles('support_agent')
+  @HttpCode(HttpStatus.OK)
+  markRead(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: SupportReadDto) {
+    return this.support.markRead(id, dto.read);
+  }
+
+  /** Into the Junk folder or back out (migration 150). Nothing is deleted. */
+  @Post('conversations/:id/junk')
+  @Roles('support_agent')
+  @HttpCode(HttpStatus.OK)
+  setJunk(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: SupportJunkDto, @CurrentAdmin() admin: AdminContext) {
+    return this.support.setJunk(id, dto.junk, admin);
   }
 }

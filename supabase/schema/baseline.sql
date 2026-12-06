@@ -2036,6 +2036,24 @@ END; $$;
 ALTER FUNCTION "public"."fn_set_default_payout_destination"("p_destination_id" "uuid", "p_actor" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."fn_support_member_message_at"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+BEGIN
+  IF NEW.author = 'member' AND NEW.internal = false THEN
+    UPDATE public.support_conversations
+       SET last_member_message_at = GREATEST(COALESCE(last_member_message_at, NEW.created_at), NEW.created_at)
+     WHERE id = NEW.conversation_id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."fn_support_member_message_at"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."fn_touch_post_engagement"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -6258,6 +6276,11 @@ CREATE TABLE IF NOT EXISTS "public"."support_conversations" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "reply_via" "text" DEFAULT 'email'::"text" NOT NULL,
     "member_read_at" timestamp with time zone,
+    "last_member_message_at" timestamp with time zone,
+    "staff_read_at" timestamp with time zone,
+    "junk_at" timestamp with time zone,
+    "junk_by" "uuid",
+    "unread" boolean GENERATED ALWAYS AS ((("staff_read_at" IS NULL) OR (("last_member_message_at" IS NOT NULL) AND ("last_member_message_at" > "staff_read_at")))) STORED,
     CONSTRAINT "support_conversations_contact_email_check" CHECK ((("contact_email" = "lower"("contact_email")) AND ("contact_email" ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'::"text"))),
     CONSTRAINT "support_conversations_contact_name_check" CHECK ((("contact_name" IS NULL) OR ("char_length"("contact_name") <= 120))),
     CONSTRAINT "support_conversations_label_check" CHECK (("label" = ANY (ARRAY['support'::"text", 'general'::"text", 'security'::"text", 'dataprotection'::"text"]))),
@@ -7777,6 +7800,14 @@ CREATE INDEX "security_events_time_idx" ON "public"."security_events" USING "btr
 
 
 
+CREATE INDEX "support_conversations_junk_idx" ON "public"."support_conversations" USING "btree" ("junk_at") WHERE ("junk_at" IS NOT NULL);
+
+
+
+CREATE INDEX "support_conversations_unread_idx" ON "public"."support_conversations" USING "btree" ("label") WHERE ("unread" AND ("junk_at" IS NULL));
+
+
+
 CREATE INDEX "transactions_payout_destination_idx" ON "public"."transactions" USING "btree" ("payout_destination_id") WHERE ("payout_destination_id" IS NOT NULL);
 
 
@@ -8006,6 +8037,10 @@ CREATE OR REPLACE TRIGGER "trg_posts_type_change_log" AFTER UPDATE OF "type" ON 
 
 
 CREATE OR REPLACE TRIGGER "trg_posts_vetting_guard" BEFORE INSERT OR UPDATE ON "public"."posts" FOR EACH ROW EXECUTE FUNCTION "public"."fn_posts_vetting_guard"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_support_member_message_at" AFTER INSERT ON "public"."support_messages" FOR EACH ROW EXECUTE FUNCTION "public"."fn_support_member_message_at"();
 
 
 
@@ -8454,6 +8489,11 @@ ALTER TABLE ONLY "public"."saved_items"
 
 ALTER TABLE ONLY "public"."settlements"
     ADD CONSTRAINT "settlements_transaction_id_fkey" FOREIGN KEY ("transaction_id") REFERENCES "public"."transactions"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."support_conversations"
+    ADD CONSTRAINT "support_conversations_junk_by_fkey" FOREIGN KEY ("junk_by") REFERENCES "public"."admin_users"("id") ON DELETE SET NULL;
 
 
 
@@ -9353,6 +9393,10 @@ GRANT ALL ON FUNCTION "public"."fn_retire_payout_destination"("p_destination_id"
 
 REVOKE ALL ON FUNCTION "public"."fn_set_default_payout_destination"("p_destination_id" "uuid", "p_actor" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."fn_set_default_payout_destination"("p_destination_id" "uuid", "p_actor" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."fn_support_member_message_at"() FROM PUBLIC;
 
 
 

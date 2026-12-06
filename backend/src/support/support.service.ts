@@ -46,10 +46,38 @@ export interface Conversation {
   member_read_at: string | null;
   last_message_at: string;
   created_at: string;
+  /** Migration 150: shared by the team. Never opened, or the member wrote since. */
+  unread: boolean;
+  staff_read_at: string | null;
+  last_member_message_at: string | null;
+  /** In the Junk folder since (spam); out of every other list and count. */
+  junk_at: string | null;
 }
 
 const CONVERSATION_COLUMNS =
-  'id, ref, label, status, subject, contact_email, contact_name, user_id, started_by, reply_via, member_read_at, last_message_at, created_at';
+  'id, ref, label, status, subject, contact_email, contact_name, user_id, started_by, reply_via, member_read_at, last_message_at, created_at, unread, staff_read_at, last_member_message_at, junk_at';
+
+/** What a row of the Inbox can be filtered to, besides a status. */
+export type InboxFolder = 'unread' | 'junk';
+
+/** What the Inbox can do to several conversations at once. */
+export type BulkAction = 'read' | 'unread' | 'junk' | 'unjunk' | 'close' | 'reopen';
+export const BULK_ACTIONS: readonly BulkAction[] = ['read', 'unread', 'junk', 'unjunk', 'close', 'reopen'];
+
+/**
+ * A search box's text as one ILIKE term inside a PostgREST or() filter: the
+ * filter's own punctuation (commas, parentheses, quotes) cannot be escaped
+ * there, so it is dropped, and %/_ are matched literally.
+ */
+export function searchTerm(q: string | undefined): string | null {
+  const t = (q ?? '').replace(/[,()"'\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (t.length < 2) return null;
+  return t.replace(/[%_]/g, (c) => `\\${c}`);
+}
+
+/** A member's photo: what the app shows, newest field first. */
+const photoOf = (u: Row | undefined): string | null =>
+  ((u?.avatar_url as string | null) || (u?.profile_image as string | null) || null);
 
 /** What the app shows of one message: never which admin wrote it, never a note. */
 export interface AppMessage {
@@ -199,6 +227,8 @@ export class SupportService {
         contact_name: input.contactName,
         user_id: userId,
         started_by: input.startedBy,
+        // An admin's own new thread is not "unread" to the team.
+        ...(input.startedBy === 'staff' ? { staff_read_at: new Date().toISOString() } : {}),
       }).select(CONVERSATION_COLUMNS).single();
       if (!error) return data as unknown as Conversation;
       // A reference already taken: draw another.
@@ -231,51 +261,136 @@ export class SupportService {
    * label this is support@ and info@ together; security@ and dataprotection@
    * mail is only ever listed on its own, so it never mixes with member support.
    */
-  async list(filter: { status?: string; label?: string }) {
+  async list(filter: { status?: string; label?: string; folder?: string; q?: string }) {
     const status = STATUSES.includes(filter.status as ConversationStatus) ? (filter.status as ConversationStatus) : null;
     const label = INBOX_LABELS.includes(filter.label as InboxLabel) ? (filter.label as InboxLabel) : null;
+    const folder: InboxFolder | null = filter.folder === 'unread' || filter.folder === 'junk' ? filter.folder : null;
+    const term = searchTerm(filter.q);
     // PostgREST builders differ per call site; this only narrows by label.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const scoped = <Q extends { eq: any; neq: any }>(query: Q): Q =>
       label ? query.eq('label', label) : SEPARATE_INBOXES.reduce((q2, l) => q2.neq('label', l), query);
+    // Junk is its own folder: out of every other list and count (migration 150).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const notJunk = <Q extends { is: any }>(query: Q): Q => query.is('junk_at', null);
 
     let q = scoped(this.db.from('support_conversations').select(CONVERSATION_COLUMNS)
       .order('last_message_at', { ascending: false }).limit(200));
+    q = folder === 'junk' ? q.not('junk_at', 'is', null) : notJunk(q);
+    if (folder === 'unread') q = q.eq('unread', true);
     if (status) q = q.eq('status', status);
+    if (term) {
+      // Who, what and the reference on the conversation; the words of any
+      // message (mail, app or note) through the conversations they belong to.
+      const { data: hits } = await this.db.from('support_messages').select('conversation_id')
+        .ilike('body', `%${term}%`).limit(300);
+      const ids = [...new Set(((hits ?? []) as Row[]).map((h) => h.conversation_id as string))];
+      const like = `*${term}*`;
+      const ors = [`subject.ilike.${like}`, `contact_name.ilike.${like}`, `contact_email.ilike.${like}`, `ref.ilike.${like}`];
+      if (ids.length) ors.push(`id.in.(${ids.join(',')})`);
+      q = q.or(ors.join(','));
+    }
     const { data, error } = await q;
     if (error) throw new ServiceUnavailableException('Could not read the Inbox right now.');
     const conversations = (data ?? []) as unknown as Conversation[];
 
     const ids = conversations.map((c) => c.id);
     const previews = new Map<string, { author: string; body: string }>();
-    if (ids.length) {
-      const { data: msgs } = await this.db.from('support_messages').select('conversation_id, author, body, attachments, created_at')
-        .in('conversation_id', ids).eq('internal', false).order('created_at', { ascending: false }).limit(1000);
-      for (const m of (msgs ?? []) as Row[]) {
-        const id = m.conversation_id as string;
-        if (!previews.has(id)) previews.set(id, { author: m.author as string, body: previewOf(m) });
-      }
-    }
+    const photos = new Map<string, string | null>();
+    await Promise.all([
+      (async () => {
+        if (!ids.length) return;
+        const { data: msgs } = await this.db.from('support_messages').select('conversation_id, author, body, attachments, created_at')
+          .in('conversation_id', ids).eq('internal', false).order('created_at', { ascending: false }).limit(1000);
+        for (const m of (msgs ?? []) as Row[]) {
+          const id = m.conversation_id as string;
+          if (!previews.has(id)) previews.set(id, { author: m.author as string, body: previewOf(m) });
+        }
+      })(),
+      (async () => {
+        const userIds = [...new Set(conversations.map((c) => c.user_id).filter((x): x is string => !!x))];
+        if (!userIds.length) return;
+        const { data: users } = await this.db.from('users').select('id, avatar_url, profile_image').in('id', userIds);
+        for (const u of (users ?? []) as Row[]) photos.set(u.id as string, photoOf(u));
+      })(),
+    ]);
 
     const counts: Record<ConversationStatus, number> = { open: 0, waiting: 0, closed: 0 };
     const openByLabel: Record<InboxLabel, number> = { support: 0, general: 0, security: 0, dataprotection: 0 };
+    const unreadByLabel: Record<InboxLabel, number> = { support: 0, general: 0, security: 0, dataprotection: 0 };
+    let unread = 0;
+    let junk = 0;
     await Promise.all([
       ...STATUSES.map(async (s) => {
-        const { count } = await scoped(this.db.from('support_conversations').select('id', { count: 'exact', head: true }).eq('status', s));
+        const { count } = await notJunk(scoped(this.db.from('support_conversations').select('id', { count: 'exact', head: true }).eq('status', s)));
         counts[s] = count ?? 0;
       }),
       ...INBOX_LABELS.map(async (l) => {
-        const { count } = await this.db.from('support_conversations').select('id', { count: 'exact', head: true })
-          .eq('status', 'open').eq('label', l);
-        openByLabel[l] = count ?? 0;
+        const [open, fresh] = await Promise.all([
+          this.db.from('support_conversations').select('id', { count: 'exact', head: true }).eq('status', 'open').eq('label', l).is('junk_at', null),
+          this.db.from('support_conversations').select('id', { count: 'exact', head: true }).eq('unread', true).eq('label', l).is('junk_at', null),
+        ]);
+        openByLabel[l] = open.count ?? 0;
+        unreadByLabel[l] = fresh.count ?? 0;
       }),
+      (async () => {
+        const { count } = await notJunk(scoped(this.db.from('support_conversations').select('id', { count: 'exact', head: true }).eq('unread', true)));
+        unread = count ?? 0;
+      })(),
+      (async () => {
+        const { count } = await scoped(this.db.from('support_conversations').select('id', { count: 'exact', head: true })).not('junk_at', 'is', null);
+        junk = count ?? 0;
+      })(),
     ]);
 
     return {
       counts,
+      unread,
+      junk,
       open_by_label: openByLabel,
-      conversations: conversations.map((c) => ({ ...c, preview: previews.get(c.id) ?? null })),
+      unread_by_label: unreadByLabel,
+      conversations: conversations.map((c) => ({
+        ...c,
+        preview: previews.get(c.id) ?? null,
+        photo_url: c.user_id ? photos.get(c.user_id) ?? null : null,
+      })),
     };
+  }
+
+  /** Read for the whole team, or back to unread ("Mark as unread"). */
+  async markRead(id: string, read: boolean) {
+    await this.conversation(id);
+    const { error } = await this.db.from('support_conversations')
+      .update({ staff_read_at: read ? new Date().toISOString() : null }).eq('id', id);
+    if (error) throw new ServiceUnavailableException('Could not change the conversation right now.');
+    return { id, unread: !read };
+  }
+
+  /** Into the Junk folder, or back out of it. The status is left as it was. */
+  async setJunk(id: string, junk: boolean, admin: AdminContext) {
+    await this.conversation(id);
+    const { error } = await this.db.from('support_conversations')
+      .update(junk ? { junk_at: new Date().toISOString(), junk_by: admin.id } : { junk_at: null, junk_by: null }).eq('id', id);
+    if (error) throw new ServiceUnavailableException('Could not change the conversation right now.');
+    return { id, junk };
+  }
+
+  /** One action on several conversations (the Inbox's selection bar). */
+  async bulk(ids: string[], action: string, admin: AdminContext) {
+    if (!BULK_ACTIONS.includes(action as BulkAction)) throw new BadRequestException('Unknown action.');
+    const unique = [...new Set(ids)];
+    if (!unique.length || unique.length > 200) throw new BadRequestException('Choose between 1 and 200 conversations.');
+    const now = new Date().toISOString();
+    const patch: Row =
+      action === 'read' ? { staff_read_at: now }
+      : action === 'unread' ? { staff_read_at: null }
+      : action === 'junk' ? { junk_at: now, junk_by: admin.id }
+      : action === 'unjunk' ? { junk_at: null, junk_by: null }
+      : action === 'close' ? { status: 'closed' }
+      : { status: 'open' };
+    const { data, error } = await this.db.from('support_conversations').update(patch).in('id', unique).select('id');
+    if (error) throw new ServiceUnavailableException('Could not change those conversations right now.');
+    return { action, updated: (data ?? []).length };
   }
 
   /** One conversation, all its messages (notes included), and who the member is. */
@@ -295,9 +410,9 @@ export class SupportService {
 
     let member: Row | null = null;
     if (conversation.user_id) {
-      const { data } = await this.db.from('users').select('id, name, email, phone_number, created_at, last_seen')
+      const { data } = await this.db.from('users').select('id, name, email, phone_number, created_at, last_seen, avatar_url, profile_image')
         .eq('id', conversation.user_id).maybeSingle();
-      member = data ?? null;
+      member = data ? { ...data, photo_url: photoOf(data as Row) } : null;
     }
 
     return {

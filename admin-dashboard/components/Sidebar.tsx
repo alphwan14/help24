@@ -11,6 +11,7 @@ import { useShell } from "@/components/ShellContext";
 import { SearchGlyph } from "@/components/CommandPalette";
 import type { ArbitrationIdentity } from "@/lib/arbitration-client";
 import type { AdminRole } from "@/lib/api";
+import PersonAvatar from "@/components/PersonAvatar";
 import {
   SETTINGS_HREF,
   activePageHref,
@@ -526,12 +527,15 @@ function AccountFooter({
   onSignOut: () => void;
   compact?: boolean;
 }) {
-  const initial = email ? email[0].toUpperCase() : "?";
   const role = arbitration.connected && arbitration.role ? ROLE_LABELS[arbitration.role] : null;
+  // Their photo (Help24 profile, else Google's, kept from sign-in), else initials.
   const avatar = (
-    <span className="w-8 h-8 rounded-full bg-gray-200 ring-1 ring-gray-300/60 flex items-center justify-center text-[12px] font-semibold text-gray-800 shrink-0 select-none">
-      {initial}
-    </span>
+    <PersonAvatar
+      name={(arbitration.connected && arbitration.name) || email}
+      src={arbitration.connected ? arbitration.avatar_url : null}
+      size={32}
+      className="ring-1 ring-gray-300/60"
+    />
   );
 
   if (compact) {

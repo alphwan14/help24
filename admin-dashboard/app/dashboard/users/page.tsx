@@ -5,6 +5,8 @@ import { AccountStatusBadge } from "@/components/moderation/Badges";
 import { fetchAllReputations, ratingLabel, reputationByProvider } from "@/lib/reputation";
 import { RoleToggle } from "./RoleToggle";
 import { FilterLink, FilterResults, FilterScope } from "@/components/FilterTransition";
+import PersonAvatar from "@/components/PersonAvatar";
+import { maskMediaUrl } from "@/lib/media-link";
 import {
   ACTIVITY_LABELS,
   ACTIVITY_MEANING,
@@ -21,6 +23,8 @@ type UserRow = {
   id: string;
   name: string | null;
   email: string | null;
+  avatar_url?: string | null;
+  profile_image?: string | null;
   phone_number: string | null;
   role: string | null;
   created_at: string;
@@ -148,9 +152,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       key: "name",
       label: "User",
       render: (r: EnrichedUser) => (
-        <div>
-          <Link href={`/dashboard/users/${encodeURIComponent(r.id)}`} className="font-medium text-gray-900 hover:underline">{r.name || "—"}</Link>
-          <p className="text-xs text-gray-400">{r.email || r.id.slice(0, 12)}</p>
+        <div className="flex items-center gap-3">
+          <PersonAvatar name={r.name || r.email} src={maskMediaUrl(r.avatar_url || r.profile_image || null)} size={32} />
+          <div className="min-w-0">
+            <Link href={`/dashboard/users/${encodeURIComponent(r.id)}`} className="font-medium text-gray-900 hover:underline">{r.name || "—"}</Link>
+            <p className="text-xs text-gray-400">{r.email || r.id.slice(0, 12)}</p>
+          </div>
         </div>
       ),
     },

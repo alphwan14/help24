@@ -2,12 +2,20 @@
 
 import { PhotoLink, type Photo } from "@/components/PhotoViewer";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import PersonAvatar from "@/components/PersonAvatar";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ConversationStatus, SupportMessage, SupportThread } from "@/lib/support";
 import { INBOXES } from "@/lib/support-inboxes";
-import { addSupportNote, retrySupportReply, sendSupportReply, setSupportStatus } from "@/lib/support-actions";
+import {
+  addSupportNote,
+  markSupportRead,
+  retrySupportReply,
+  sendSupportReply,
+  setSupportJunk,
+  setSupportStatus,
+} from "@/lib/support-actions";
 
 const STATUS_TEXT: Record<ConversationStatus, string> = {
   open: "Needs reply",
@@ -43,6 +51,23 @@ export default function ThreadView({ thread }: { thread: SupportThread }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const photo = member?.photo_url ?? null;
+  const composer = useRef<HTMLTextAreaElement>(null);
+
+  // Opening it reads it, for the whole team (migration 150). After mount, not
+  // in the server render, so a prefetched link never marks anything read.
+  useEffect(() => {
+    if (c.unread !== false) void markSupportRead(c.id, true);
+  }, [c.id, c.unread]);
+
+  // "Reply" from the Inbox's ⋯ menu lands here with #reply: straight to the box.
+  useEffect(() => {
+    if (window.location.hash === "#reply") {
+      setMode("reply");
+      composer.current?.focus();
+      composer.current?.scrollIntoView({ block: "center" });
+    }
+  }, []);
 
   const run = (job: () => Promise<{ ok: boolean; error?: string; notSent?: string }>, after?: () => void) => {
     setError(null);
@@ -79,13 +104,35 @@ export default function ThreadView({ thread }: { thread: SupportThread }) {
             <Link href="/dashboard/inbox" className="text-[13px] text-gray-500 hover:text-gray-900">
               ← Inbox
             </Link>
-            <h2 className="mt-1 text-lg font-semibold text-gray-900">{c.subject}</h2>
-            <p className="mt-0.5 text-[13px] text-gray-500">
-              {c.ref} · {inApp ? "Support, in the app" : `${inbox.name} (${inbox.address.split("@")[0]}@)`} ·{" "}
-              <span data-testid="thread-status">{STATUS_TEXT[c.status]}</span>
-            </p>
+            <div className="mt-2 flex items-start gap-3">
+              <PersonAvatar name={who} src={photo} size={44} />
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold leading-snug text-gray-900">{c.subject}</h2>
+                <p className="mt-0.5 text-[13px] text-gray-500">
+                  {c.ref} · {inApp ? "Support, in the app" : `${inbox.name} (${inbox.address.split("@")[0]}@)`} ·{" "}
+                  <span data-testid="thread-status">{STATUS_TEXT[c.status]}</span>
+                  {c.junk_at && <span className="ml-2 font-medium text-caution-700">In Junk</span>}
+                </p>
+              </div>
+            </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={pending}
+              onClick={() => run(() => markSupportRead(c.id, false), () => router.push("/dashboard/inbox"))}
+            >
+              Mark as unread
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={pending}
+              onClick={() => run(() => setSupportJunk(c.id, !c.junk_at), () => !c.junk_at && router.push("/dashboard/inbox"))}
+            >
+              {c.junk_at ? "Not junk" : "Move to junk"}
+            </button>
             {c.status !== "closed" ? (
               <button type="button" className="btn-ghost" disabled={pending} onClick={() => run(() => setSupportStatus(c.id, "closed"))}>
                 Close
@@ -109,6 +156,7 @@ export default function ThreadView({ thread }: { thread: SupportThread }) {
               key={m.id}
               m={m}
               contact={who}
+              contactPhoto={photo}
               staffName={inbox.signature}
               seen={inApp && seenAt >= Date.parse(m.created_at)}
               onRetry={() => run(() => retrySupportReply(c.id, m.id))}
@@ -117,7 +165,7 @@ export default function ThreadView({ thread }: { thread: SupportThread }) {
           ))}
         </ol>
 
-        <div className="rounded-xl bg-surface p-4" data-testid="composer">
+        <div className="rounded-xl bg-surface p-4" data-testid="composer" id="reply">
           <div className="mb-3 flex gap-4 text-[13px]" role="tablist">
             {(["reply", "note"] as const).map((m) => (
               <button
@@ -136,6 +184,7 @@ export default function ThreadView({ thread }: { thread: SupportThread }) {
             {mode === "reply" ? "Reply" : "Internal note"}
           </label>
           <textarea
+            ref={composer}
             id="composer-text"
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -174,7 +223,10 @@ export default function ThreadView({ thread }: { thread: SupportThread }) {
 
       <aside className="space-y-2 text-[13px]" data-testid="member-panel">
         <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">From</p>
-        <p className="font-medium text-gray-900">{who}</p>
+        <div className="flex items-center gap-3 pt-1">
+          <PersonAvatar name={who} src={photo} size={48} />
+          <p className="min-w-0 break-words font-medium text-gray-900">{who}</p>
+        </div>
         {c.contact_email && <p className="break-all text-gray-500">{c.contact_email}</p>}
         {member ? (
           <div className="space-y-1 pt-3">
@@ -202,6 +254,7 @@ export default function ThreadView({ thread }: { thread: SupportThread }) {
 function MessageItem({
   m,
   contact,
+  contactPhoto,
   staffName,
   seen,
   onRetry,
@@ -209,6 +262,7 @@ function MessageItem({
 }: {
   m: SupportMessage;
   contact: string;
+  contactPhoto: string | null;
   staffName: string;
   /** An answer in the app that the member has since opened. */
   seen: boolean;
@@ -228,7 +282,9 @@ function MessageItem({
   }
   const staff = m.author === "staff";
   return (
-    <li className={staff ? "pl-6 sm:pl-12" : ""}>
+    <li className={`flex gap-3 ${staff ? "pl-6 sm:pl-12" : ""}`}>
+      {!staff && <PersonAvatar name={contact} src={contactPhoto} size={32} className="mt-0.5" />}
+      <div className="min-w-0 flex-1">
       <p className="text-xs text-gray-500">
         <span className="font-semibold text-gray-900">{staff ? staffName : contact}</span>
         {staff && m.admin_name ? ` · written by ${m.admin_name}` : ""} · {when(m.created_at)}
@@ -266,6 +322,7 @@ function MessageItem({
             </button>
           </span>
         )}
+      </div>
       </div>
     </li>
   );

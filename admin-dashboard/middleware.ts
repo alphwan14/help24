@@ -78,6 +78,8 @@ function withTiming<T extends NextResponse>(res: T, t: { start: number; auth?: n
 const ADMIN_TOKEN_COOKIE = "h24_admin_token";
 /** lib/greeting-cookie.ts GREETING_NAME_COOKIE (also server-only). */
 const GREETING_NAME_COOKIE = "h24_admin_greet";
+/** lib/greeting-cookie.ts ADMIN_PHOTO_COOKIE. */
+const ADMIN_PHOTO_COOKIE = "h24_admin_photo";
 
 async function expiredSession(
   supabase: ReturnType<typeof createMiddlewareClient>,
@@ -94,6 +96,7 @@ async function expiredSession(
   for (const c of response.cookies.getAll()) redirect.cookies.set(c);
   redirect.cookies.delete(ADMIN_TOKEN_COOKIE);
   redirect.cookies.delete(GREETING_NAME_COOKIE);
+  redirect.cookies.delete(ADMIN_PHOTO_COOKIE);
   return redirect;
 }
 

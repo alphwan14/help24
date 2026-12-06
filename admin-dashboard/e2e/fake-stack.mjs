@@ -547,7 +547,7 @@ export async function startFakeStack({ port, siteUrl, redirectAllowList, templat
       if (!a || !a.active) return apiFail(404, "No admin record found for this account.");
       a.token = "arb-" + randomUUID(); // one live token per admin: minting retires the last
       restores.set(email, (restores.get(email) ?? 0) + 1);
-      return send(201, { email: a.email, name: a.name, role: a.role, token: a.token });
+      return send(201, { email: a.email, name: a.name, role: a.role, token: a.token, avatar_url: personByEmail(email)?.photo ?? null });
     }
     if (p.startsWith("/admin/support/")) {
       const a = adminByToken();
@@ -722,6 +722,11 @@ export async function startFakeStack({ port, siteUrl, redirectAllowList, templat
       const id = "fb" + randomUUID().replace(/-/g, "").slice(0, 26);
       people.set(id, { id, email, role });
       return id;
+    },
+    /** A person's profile photo (users.avatar_url), shown in the Inbox and the account card. */
+    setPhoto(email, url) {
+      const person = personByEmail(email);
+      if (person) person.photo = url;
     },
     /** The runbook's human step: link a credential to a person. */
     linkByEmail(email) {

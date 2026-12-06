@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { ADMIN_TOKEN_COOKIE } from "@/lib/api";
-import { GREETING_NAME_COOKIE } from "@/lib/greeting-cookie";
+import { ADMIN_PHOTO_COOKIE, GREETING_NAME_COOKIE } from "@/lib/greeting-cookie";
 
 export const dynamic = "force-dynamic";
 
@@ -24,5 +24,6 @@ export async function DELETE() {
   const store = await cookies();
   store.delete(ADMIN_TOKEN_COOKIE);
   store.delete(GREETING_NAME_COOKIE);
+  store.delete(ADMIN_PHOTO_COOKIE);
   return new NextResponse(null, { status: 204 });
 }
