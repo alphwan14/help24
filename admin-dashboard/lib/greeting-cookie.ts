@@ -42,6 +42,34 @@ export async function forgetGreetingName(): Promise<void> {
   (await cookies()).delete(GREETING_NAME_COOKIE);
 }
 
+/**
+ * The admin's photo for the account card (Sidebar), beside the first name. The
+ * backend resolves it at sign-in (their Help24 profile photo, else Google's);
+ * /admin/me does not know it, so it is kept here for the identity route.
+ */
+export const ADMIN_PHOTO_COOKIE = "h24_admin_photo";
+
+export async function rememberAdminPhoto(url: string | null | undefined): Promise<void> {
+  const store = await cookies();
+  const v = (url ?? "").trim();
+  if (!/^https:\/\/\S+$/.test(v) || v.length > 1500) {
+    store.delete(ADMIN_PHOTO_COOKIE);
+    return;
+  }
+  store.set(ADMIN_PHOTO_COOKIE, v, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: TWELVE_HOURS,
+  });
+}
+
+export async function adminPhoto(): Promise<string | null> {
+  const v = (await cookies()).get(ADMIN_PHOTO_COOKIE)?.value?.trim();
+  return v && /^https:\/\//.test(v) ? v : null;
+}
+
 /** For the Overview layout's server render. Null when not known yet. */
 export async function greetingName(): Promise<string | null> {
   const v = (await cookies()).get(GREETING_NAME_COOKIE)?.value?.trim();

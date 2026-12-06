@@ -16,6 +16,8 @@ export type ArbitrationIdentity = {
   email?: string;
   name?: string;
   role?: AdminRole;
+  /** The account card's photo (an admin.help24.co.ke media link), if any. */
+  avatar_url?: string | null;
 };
 
 let inFlight: Promise<RestoreResult> | null = null;

@@ -89,6 +89,8 @@ function fakeDb(tables: Record<string, Row[]>, bucket: unknown = fakeBucket(new 
       in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), b),
       gte: (c: string, v: string) => (filters.push((r) => r[c] >= v), b),
       not: (c: string, _op: string, _v: null) => (filters.push((r) => r[c] != null), b),
+      // Migration 150: junk_at IS NULL (rows without the column count as not junk).
+      is: (c: string, _v: null) => (filters.push((r) => r[c] == null), b),
       ilike: (c: string, pattern: string) => {
         const literal = pattern.replace(/\\(.)/g, '$1').toLowerCase();
         filters.push((r) => String(r[c] ?? '').toLowerCase() === literal);

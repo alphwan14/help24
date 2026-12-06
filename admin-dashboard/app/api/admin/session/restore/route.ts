@@ -3,7 +3,8 @@ import { recordSecurityEvent } from "@/lib/security-log";
 import { ApiError, restoreAdminSession } from "@/lib/api";
 import { storeArbitrationToken } from "@/lib/arbitration-session";
 import { getServerAccessToken } from "@/lib/supabase-server";
-import { rememberGreetingName } from "@/lib/greeting-cookie";
+import { rememberAdminPhoto, rememberGreetingName } from "@/lib/greeting-cookie";
+import { maskMediaUrl } from "@/lib/media-link";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
 
     await storeArbitrationToken(result.token);
     await rememberGreetingName(result.name, result.email);
+    await rememberAdminPhoto(result.avatar_url);
     await recordSecurityEvent(
       { event: "console.opened", outcome: "success", actorKind: "admin", email: result.email, role: result.role, detail: signInMethod(request) },
       request.headers,
@@ -44,6 +46,7 @@ export async function POST(request: Request) {
       email: result.email,
       name: result.name,
       role: result.role,
+      avatar_url: maskMediaUrl(result.avatar_url ?? null),
     });
   } catch (err) {
     // 401 = session unverifiable, 403 = not admin / inactive, 404 = no record.

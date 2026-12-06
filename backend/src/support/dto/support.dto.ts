@@ -1,4 +1,4 @@
-import { IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 
 /** GET /admin/support/conversations */
 export class ListConversationsQueryDto {
@@ -9,6 +9,17 @@ export class ListConversationsQueryDto {
   @IsOptional()
   @IsIn(['support', 'general', 'security', 'dataprotection'])
   label?: 'support' | 'general' | 'security' | 'dataprotection';
+
+  /** Migration 150: only unread conversations, or the Junk folder. */
+  @IsOptional()
+  @IsIn(['unread', 'junk'])
+  folder?: 'unread' | 'junk';
+
+  /** Search: name, email, subject, reference and message text. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
 }
 
 /** A reply or an internal note. Trimmed and checked again in the service. */
@@ -62,4 +73,28 @@ export class InboundDeliveryDto {
 
   @Matches(/^[0-9a-f]{64}$/)
   signature: string;
+}
+
+/** "Mark as read" / "Mark as unread". */
+export class SupportReadDto {
+  @IsBoolean()
+  read: boolean;
+}
+
+/** "Move to junk" / "Not junk". */
+export class SupportJunkDto {
+  @IsBoolean()
+  junk: boolean;
+}
+
+/** One action on several conversations at once. */
+export class SupportBulkDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @IsUUID('all', { each: true })
+  ids: string[];
+
+  @IsIn(['read', 'unread', 'junk', 'unjunk', 'close', 'reopen'])
+  action: 'read' | 'unread' | 'junk' | 'unjunk' | 'close' | 'reopen';
 }

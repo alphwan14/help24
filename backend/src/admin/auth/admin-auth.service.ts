@@ -515,6 +515,9 @@ export class AdminAuthService implements OnModuleInit {
     name: string;
     role: AdminRole;
     token: string;
+    /** The admin's photo, for the dashboard's account card: their Help24
+     *  profile photo, else the one on the sign-in (Google), else null. */
+    avatar_url: string | null;
   }> {
     // 1. Verify the Supabase session JWT itself (not a claimed email).
     const { data, error } =
@@ -543,7 +546,7 @@ export class AdminAuthService implements OnModuleInit {
     // 3. Is that person an admin? Same question the middleware asks.
     const { data: person, error: personError } = await this.supabase.client
       .from('users')
-      .select('role')
+      .select('role, avatar_url, profile_image')
       .eq('id', link.help24_user_id as string)
       .maybeSingle();
     if (personError) {
@@ -577,6 +580,7 @@ export class AdminAuthService implements OnModuleInit {
       name: result.name as string,
       role: result.role as AdminRole,
       token: result.token,
+      avatar_url: photoFor(person, data?.user?.user_metadata),
     };
   }
 
@@ -703,4 +707,14 @@ export class AdminAuthService implements OnModuleInit {
       active: boolean;
     };
   }
+}
+
+/** The account card's photo: the Help24 profile photo first (what members see
+ *  in the app), then the sign-in provider's (Google sets avatar_url / picture). */
+export function photoFor(
+  person: { avatar_url?: unknown; profile_image?: unknown } | null | undefined,
+  metadata: Record<string, unknown> | null | undefined,
+): string | null {
+  const pick = (v: unknown) => (typeof v === 'string' && /^https:\/\//.test(v.trim()) ? v.trim() : null);
+  return pick(person?.avatar_url) ?? pick(person?.profile_image) ?? pick(metadata?.avatar_url) ?? pick(metadata?.picture);
 }

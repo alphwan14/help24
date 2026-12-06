@@ -1,3 +1,4 @@
+import PersonAvatar from "@/components/PersonAvatar";
 import {
   ACCOUNT_STATUS_LABELS,
   ACCOUNT_STATUS_STYLES,
@@ -66,16 +67,7 @@ export function LayerTag({ layer }: { layer: keyof typeof LAYER }) {
   );
 }
 
+/** A person's photo or initials: one look across the dashboard (PersonAvatar). */
 export function Avatar({ name, src, size = 36 }: { name?: string | null; src?: string | null; size?: number }) {
-  const initial = (name ?? "?").trim().charAt(0).toUpperCase() || "?";
-  const style = { width: size, height: size };
-  if (src) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" style={style} className="rounded-full object-cover bg-gray-100 shrink-0" />;
-  }
-  return (
-    <span style={style} className="rounded-full bg-gray-100 text-gray-500 font-semibold flex items-center justify-center shrink-0 text-sm">
-      {initial}
-    </span>
-  );
+  return <PersonAvatar name={name} src={src} size={size} />;
 }

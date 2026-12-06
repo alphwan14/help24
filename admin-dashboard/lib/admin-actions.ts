@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { GREETING_NAME_COOKIE } from "./greeting-cookie";
+import { ADMIN_PHOTO_COOKIE, GREETING_NAME_COOKIE } from "./greeting-cookie";
 import {
   ADMIN_TOKEN_COOKIE,
   ApiError,
@@ -146,5 +146,6 @@ export async function clearArbitrationToken(): Promise<void> {
   const store = await cookies();
   store.delete(ADMIN_TOKEN_COOKIE);
   store.delete(GREETING_NAME_COOKIE);
+  store.delete(ADMIN_PHOTO_COOKIE);
   revalidatePath("/dashboard");
 }

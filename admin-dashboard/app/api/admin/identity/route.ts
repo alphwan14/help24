@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentAdmin } from "@/lib/api";
-import { rememberGreetingName } from "@/lib/greeting-cookie";
+import { adminPhoto, rememberGreetingName } from "@/lib/greeting-cookie";
+import { maskMediaUrl } from "@/lib/media-link";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,8 @@ export async function GET() {
       email: admin.email,
       name: admin.name,
       role: admin.role,
+      // Kept from sign-in (/admin/me does not know it): the account card's photo.
+      avatar_url: maskMediaUrl(await adminPhoto()),
     });
   } catch {
     return NextResponse.json({ connected: false });

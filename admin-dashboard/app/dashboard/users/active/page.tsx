@@ -3,6 +3,8 @@ import { createServiceClient } from "@/lib/supabase-server";
 import DataTable from "@/components/DataTable";
 import { fetchAllReputations, ratingLabel, reputationByProvider } from "@/lib/reputation";
 import { ACTIVITY_LABELS, ACTIVITY_MEANING, ACTIVITY_STYLES, activityState, agoLabel, lastActiveAt } from "@/lib/activity";
+import PersonAvatar from "@/components/PersonAvatar";
+import { maskMediaUrl } from "@/lib/media-link";
 
 // Rendered per request. `revalidate = 60` read as "at most a minute old", but
 // Next rebuilds such a page only when someone asks, and answers that request
@@ -15,6 +17,8 @@ type UserRow = {
   id: string;
   name: string | null;
   email: string | null;
+  avatar_url?: string | null;
+  profile_image?: string | null;
   phone_number: string | null;
   role: string | null;
   created_at: string;
@@ -40,7 +44,7 @@ async function getActiveUsers(): Promise<{ rows: UserRow[]; failed: boolean }> {
   const since7 = new Date(Date.now() - 7 * 86400_000).toISOString();
   const { data, error } = await db
     .from("users")
-    .select("id, name, email, phone_number, role, created_at, last_login, last_seen, is_online")
+    .select("id, name, email, phone_number, role, created_at, last_login, last_seen, is_online, avatar_url, profile_image")
     .or(`last_login.gte.${since7},last_seen.gte.${since7}`);
 
   if (error) {
@@ -62,9 +66,12 @@ export default async function ActiveUsersPage() {
       key: "name",
       label: "User",
       render: (r: UserRow) => (
-        <div>
-          <Link href={`/dashboard/users/${encodeURIComponent(r.id)}`} className="font-medium text-gray-900 hover:underline">{r.name || "—"}</Link>
-          <p className="text-xs text-gray-400">{r.email || r.id.slice(0, 12)}</p>
+        <div className="flex items-center gap-3">
+          <PersonAvatar name={r.name || r.email} src={maskMediaUrl(r.avatar_url || r.profile_image || null)} size={32} />
+          <div className="min-w-0">
+            <Link href={`/dashboard/users/${encodeURIComponent(r.id)}`} className="font-medium text-gray-900 hover:underline">{r.name || "—"}</Link>
+            <p className="text-xs text-gray-400">{r.email || r.id.slice(0, 12)}</p>
+          </div>
         </div>
       ),
     },

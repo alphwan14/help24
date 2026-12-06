@@ -6,7 +6,8 @@ import { storeArbitrationToken } from "@/lib/arbitration-session";
 import type { GoogleSignInError } from "@/lib/google-sign-in";
 import type { ArbitrationIdentity } from "@/lib/arbitration-client";
 import { recordSecurityEvent } from "@/lib/security-log";
-import { rememberGreetingName } from "@/lib/greeting-cookie";
+import { rememberAdminPhoto, rememberGreetingName } from "@/lib/greeting-cookie";
+import { maskMediaUrl } from "@/lib/media-link";
 
 export const dynamic = "force-dynamic";
 
@@ -88,7 +89,14 @@ async function connect(bearer: string | undefined): Promise<ArbitrationIdentity>
     const result = await restoreAdminSession(token);
     await storeArbitrationToken(result.token);
     await rememberGreetingName(result.name, result.email);
-    return { connected: true, email: result.email, name: result.name, role: result.role };
+    await rememberAdminPhoto(result.avatar_url);
+    return {
+      connected: true,
+      email: result.email,
+      name: result.name,
+      role: result.role,
+      avatar_url: maskMediaUrl(result.avatar_url ?? null),
+    };
   } catch {
     return { connected: false };
   }

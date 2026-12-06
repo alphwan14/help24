@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { ApiError } from "./api";
 import { adminActionRequest } from "./arbitration-session";
-import type { ConversationStatus } from "./support";
+import type { BulkAction, ConversationStatus } from "./support";
 
 /**
  * Inbox writes, through the backend (/admin/support). Each returns a result
@@ -97,6 +97,50 @@ export async function startSupportConversation(input: {
       conversationId: r.conversationId,
       ...(r.delivery === "sent" ? {} : { notSent: r.delivery_error ?? "The email was not sent." }),
     };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Read for the whole team, or back to unread (migration 150). Quiet: no
+ *  revalidation, the caller refreshes when it needs the list to change. */
+export async function markSupportRead(conversationId: string, read: boolean): Promise<SupportResult> {
+  try {
+    await adminActionRequest(`/admin/support/conversations/${conversationId}/read`, {
+      method: "POST",
+      body: JSON.stringify({ read }),
+    });
+    revalidatePath("/dashboard/inbox");
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Into the Junk folder, or back out of it. Nothing is deleted. */
+export async function setSupportJunk(conversationId: string, junk: boolean): Promise<SupportResult> {
+  try {
+    await adminActionRequest(`/admin/support/conversations/${conversationId}/junk`, {
+      method: "POST",
+      body: JSON.stringify({ junk }),
+    });
+    revalidatePath("/dashboard/inbox");
+    revalidatePath(`/dashboard/inbox/${conversationId}`);
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** One action on several conversations at once. */
+export async function bulkSupport(ids: string[], action: BulkAction): Promise<SupportResult & { updated?: number }> {
+  try {
+    const r = await adminActionRequest<{ updated: number }>("/admin/support/conversations/bulk", {
+      method: "POST",
+      body: JSON.stringify({ ids, action }),
+    });
+    revalidatePath("/dashboard/inbox");
+    return { ok: true, updated: r.updated };
   } catch (err) {
     return fail(err);
   }

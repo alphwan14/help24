@@ -313,6 +313,8 @@ export interface RestoreSessionResult {
   name: string;
   role: AdminRole;
   token: string;
+  /** Their Help24 profile photo, else Google's (absent from an older backend). */
+  avatar_url?: string | null;
 }
 
 export interface CreateInviteResult {
