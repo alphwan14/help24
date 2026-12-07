@@ -10,6 +10,7 @@ import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../services/application_service.dart';
 import '../services/category_schema_service.dart';
+import '../services/hire_again_cache.dart';
 import '../services/hire_again_service.dart';
 import '../services/jobs_service.dart';
 import '../services/mpesa_service.dart';
@@ -119,7 +120,12 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   bool _hireStateFailed = false;
 
   /// A finished job, seen by its customer: can they hire this provider again?
+  /// Read from [HireAgainCache] on the first frame (My posts warms it at
+  /// startup), so the bar is drawn once, in its final shape. [_hireOptionsKnown]
+  /// is false only while nothing has answered yet; the bar then holds its
+  /// space empty rather than show "Payment Secured" that turns into "Hire again".
   HireAgainOptions? _hireOptions;
+  bool _hireOptionsKnown = false;
   bool _hireOptionsChecked = false;
 
   PostModel get post => _edited ?? widget.post;
@@ -168,6 +174,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         providerId != null &&
         providerId.isNotEmpty) {
       _hireOptionsChecked = true;
+      final cached = HireAgainCache.instance.peek(currentUserId, providerId);
+      if (cached != null) {
+        _hireOptions = cached;
+        _hireOptionsKnown = true;
+      }
       _loadHireOptions(currentUserId, providerId);
     }
   }
@@ -192,14 +203,15 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     }
   }
 
-  /// Offered only when the server says so; any failure just offers nothing.
+  /// Offered only when the server says so; a failure keeps what is known
+  /// (nothing, when nothing was), and the bar falls back to the paid state.
   Future<void> _loadHireOptions(String uid, String providerId) async {
-    try {
-      final options = await HireAgainService.options(userId: uid, providerId: providerId);
-      if (mounted) setState(() => _hireOptions = options);
-    } catch (e) {
-      debugPrint('[HireAgain] options failed post=${post.id}: $e');
-    }
+    final options = await HireAgainCache.instance.fetch(uid, providerId);
+    if (!mounted) return;
+    setState(() {
+      if (options != null) _hireOptions = options;
+      _hireOptionsKnown = true;
+    });
   }
 
   /// The bottom bar while a Hire again request has no yes yet, or after a
@@ -283,7 +295,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
             if (!mounted) return;
             final uid = context.read<AuthProvider>().currentUserId ?? '';
             if (uid.isEmpty) return;
-            setState(() => _hireOptions = null);
+            HireAgainCache.instance.forgetAll();
+            setState(() {
+              _hireOptions = null;
+              _hireOptionsKnown = false;
+            });
             _loadHireOptions(uid, providerId);
           });
         },
@@ -765,20 +781,29 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     );
     final hireOptions = _hireOptions;
 
+    final finishedJob = isAuthor && post.status == 'completed';
+
     Widget content;
     if (hireBar != null) {
       content = hireBar;
-    } else if (isAuthor &&
-        post.status == 'completed' &&
+    } else if (finishedJob &&
         hireOptions != null &&
         hireOptions.available &&
         hireOptions.pendingPostId == null) {
       // A finished job: the next one with the same provider is one tap away.
       content = _hireAgainButton(hireOptions);
+    } else if (finishedJob && _hireOptionsChecked && !_hireOptionsKnown) {
+      // Not known yet whether this provider can be hired again (opened before
+      // My posts had asked, from a notification say): hold the bar's space
+      // and show nothing, never a state that changes a moment later.
+      content = const SizedBox(height: 52);
     } else if (isAuthor && showPayButton) {
       content = _SecureServiceButton(
         key: ValueKey('secure-$_paymentRefreshTick'),
         post: post,
+        // A finished job was paid for: say so on the first frame instead of
+        // asking the server behind a spinner.
+        knownSecured: post.status == 'completed',
         buyerUserId: currentUserId,
         providerUserId: _selectedProviderId,
         isOffline: isOffline,
@@ -2386,6 +2411,10 @@ class _SecureServiceButton extends StatefulWidget {
   final String? providerUserId;
   final bool isOffline;
 
+  /// The job is finished, so it was paid for: start (and stay) at "Payment
+  /// Secured" without asking the server behind a spinner first.
+  final bool knownSecured;
+
   /// Called with the normalized 254XXXXXXXXX phone after preflight checks pass.
   final void Function(String normalizedPhone) onTap;
 
@@ -2396,6 +2425,7 @@ class _SecureServiceButton extends StatefulWidget {
     required this.isOffline,
     required this.onTap,
     this.providerUserId,
+    this.knownSecured = false,
   });
 
   @override
@@ -2409,7 +2439,11 @@ class _SecureServiceButtonState extends State<_SecureServiceButton> {
   @override
   void initState() {
     super.initState();
-    _checkPaymentStatus();
+    if (widget.knownSecured) {
+      _btnState = _SecureButtonState.paid;
+    } else {
+      _checkPaymentStatus();
+    }
   }
 
   // A transaction in any post-payment state means the service is already secured;
