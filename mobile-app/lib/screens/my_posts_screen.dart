@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../models/post_model.dart';
 import '../providers/app_provider.dart';
+import '../services/hire_again_cache.dart';
 import '../services/user_profile_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
@@ -60,7 +61,19 @@ class _MyPostsScreenState extends State<MyPostsScreen> {
   @override
   void initState() {
     super.initState();
-    _future = UserProfileService.getAuthoredPosts(widget.userId);
+    _future = _loadPosts();
+  }
+
+  /// The posts, and in the background whether each finished job's provider
+  /// can be hired again, so that job opens with its final bottom bar
+  /// (services/hire_again_cache.dart). This screen is built at startup.
+  Future<List<PostModel>> _loadPosts() {
+    final future = UserProfileService.getAuthoredPosts(widget.userId);
+    future.then(
+      (posts) => HireAgainCache.instance.warmFromPosts(widget.userId, posts),
+      onError: (Object _) {},
+    );
+    return future;
   }
 
   @override
@@ -70,7 +83,7 @@ class _MyPostsScreenState extends State<MyPostsScreen> {
   }
 
   Future<void> _refresh() async {
-    final next = UserProfileService.getAuthoredPosts(widget.userId);
+    final next = _loadPosts();
     setState(() => _future = next);
     await next.catchError((_) => const <PostModel>[]);
   }

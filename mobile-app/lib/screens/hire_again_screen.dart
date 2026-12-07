@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../models/post_model.dart';
+import '../services/hire_again_cache.dart';
 import '../services/hire_again_service.dart';
 import '../services/interaction_tracker.dart';
 import '../services/post_service.dart';
@@ -32,6 +33,8 @@ Future<void> openHireAgain(
     MaterialPageRoute(builder: (_) => HireAgainScreen(providerId: providerId, options: options)),
   );
   if (post == null) return;
+  // A request is now waiting: finished jobs with them stop offering a second.
+  HireAgainCache.instance.forgetAll();
   await navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)));
 }
 

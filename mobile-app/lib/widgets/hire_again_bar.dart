@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/hire_again_cache.dart';
 import '../services/hire_again_service.dart';
 import '../theme/tokens.dart';
 import '../utils/action_feedback.dart';
@@ -49,6 +50,8 @@ class _HireAgainBarState extends State<HireAgainBar> {
     setState(() => _busy = true);
     try {
       final state = await action();
+      // A pending request just ended: what each finished job offers changes.
+      HireAgainCache.instance.forgetAll();
       if (!mounted) return;
       ActionFeedback.success(context, done);
       widget.onAnswered(state);
