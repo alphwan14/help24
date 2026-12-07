@@ -1,9 +1,9 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { createServiceClient } from "@/lib/supabase-server";
-import DataTable from "@/components/DataTable";
-import { PersonCell } from "@/components/marketplace/People";
+import RecordList from "@/components/RecordList";
 import { ErrorState } from "@/components/moderation/States";
-import { PostStatusBadge, archivedRowClass } from "@/components/PostStatusBadge";
+import { personActions, postItem } from "@/lib/post-items";
+import { fmtPhone } from "@/lib/provider-matching";
 import { loadPeople, type Person } from "@/lib/marketplace-people";
 import { requestBudgetLabel } from "@/lib/post-display";
 
@@ -25,9 +25,6 @@ type JobRow = {
   created_at: string;
 };
 
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-KE", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 async function getActiveJobs() {
   const db = createServiceClient();
@@ -56,77 +53,37 @@ export default async function ActiveJobsPage() {
     peopleError = e instanceof Error ? e.message : String(e);
   }
 
-  const columns = [
-    {
-      key: "title",
-      label: "Request",
-      render: (r: JobRow) => (
-        <div className="max-w-xs">
-          <Link href={`/dashboard/marketplace/requests/${r.id}`} className="font-medium text-gray-900 truncate block hover:underline">
-            {r.title}
-          </Link>
-          <p className="text-xs text-gray-400">{r.category} · {r.location}</p>
-        </div>
-      ),
-    },
-    {
-      key: "author",
-      label: "Client",
-      render: (r: JobRow) => (
-        <PersonCell person={r.author_user_id ? people.get(r.author_user_id) : undefined} fallback={r.author_user_id?.slice(0, 12) ?? null} />
-      ),
-    },
-    {
-      key: "provider",
-      label: "Provider",
-      render: (r: JobRow) => (
-        <PersonCell
-          person={r.selected_provider_id ? people.get(r.selected_provider_id) : undefined}
-          fallback={r.selected_provider_id ? `${r.selected_provider_id.slice(0, 12)}…` : null}
-        />
-      ),
-    },
-    {
-      key: "price",
-      label: "Value",
-      render: (r: JobRow) => (
-        <span className="font-medium">{requestBudgetLabel(r.price)}</span>
-      ),
-    },
-    {
-      key: "status",
-      label: "Status",
-      render: (r: JobRow) =>
-        r.archived_at ? (
-          <PostStatusBadge status={r.status} archivedAt={r.archived_at} />
-        ) : (
-          <span className="badge bg-amber-100 text-amber-700">In Progress</span>
-        ),
-    },
-    {
-      key: "created_at",
-      label: "Posted",
-      render: (r: JobRow) => <span className="text-gray-500">{fmtDate(r.created_at)}</span>,
-    },
-  ];
-
   return (
     <div className="space-y-4">
-      <p className="text-gray-500 text-sm">{rows.length} active job{rows.length !== 1 ? "s" : ""} (provider assigned)</p>
       {peopleError && (
         <p className="card p-3 text-[12.5px] text-critical-700">
-          Contact details could not be loaded ({peopleError}). Numbers are missing below because of that — reload to try again.
+          Contact details could not be loaded ({peopleError}). Names, photos and numbers are missing below because of that. Reload to try again.
         </p>
       )}
       {loadError ? (
         <ErrorState message={`Active jobs could not be loaded: ${loadError}`} />
       ) : (
-        <DataTable
-          columns={columns}
-          rows={rows}
-          emptyMessage="No active jobs."
-          rowClassName={(r) => archivedRowClass(r.archived_at)}
-        />
+        <Suspense>
+          <RecordList
+            items={rows.map((r) => {
+              const provider = r.selected_provider_id ? people.get(r.selected_provider_id) : undefined;
+              const providerName = provider?.name || provider?.email || (r.selected_provider_id ? `${r.selected_provider_id.slice(0, 12)}…` : "Unknown");
+              return postItem(r, {
+                author: r.author_user_id ? people.get(r.author_user_id) : undefined,
+                authorLabel: "client",
+                money: requestBudgetLabel(r.price),
+                status: r.archived_at ? undefined : { label: "In progress", tone: "caution" },
+                extraLines: [[`Provider: ${providerName}`, provider?.phone ? fmtPhone(provider.phone) : null]],
+                actions: personActions("provider", r.selected_provider_id, provider),
+              });
+            })}
+            noun={["active job", "active jobs"]}
+            searchPlaceholder="Search job, client, provider, phone"
+            emptyTitle="No active jobs."
+            emptyHint="A request moves here once the client chooses a provider."
+            testId="active-jobs-list"
+          />
+        </Suspense>
       )}
     </div>
   );

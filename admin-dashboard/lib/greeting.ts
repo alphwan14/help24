@@ -69,7 +69,7 @@ const ATTENTION: Array<{ ids: string[]; href: string; text: (n: number) => strin
   { ids: ["payout_failed"], href: "/dashboard/payments/escrow", text: (n) => plural(n, "failed payout", "failed payouts") },
   { ids: ["reports_urgent", "reports_untriaged"], href: "/dashboard/trust-safety/queue", text: (n) => `${plural(n, "report", "reports")} to triage` },
   { ids: ["verifications_waiting"], href: "/dashboard/trust-safety/verifications", text: (n) => `${plural(n, "verification", "verifications")} to review` },
-  { ids: ["requests_unanswered", "urgent_unanswered"], href: "/dashboard/marketplace/requests?status=open", text: (n) => `${plural(n, "request", "requests")} awaiting providers` },
+  { ids: ["requests_unanswered", "urgent_unanswered"], href: "/dashboard/marketplace/requests?view=needs", text: (n) => `${plural(n, "request", "requests")} awaiting providers` },
   { ids: ["promotion_review"], href: "/dashboard/promotion?status=pending_review", text: (n) => `${plural(n, "promotion", "promotions")} awaiting review` },
   { ids: ["dashboard_login_unlinked"], href: "/dashboard/users/admins#unlinked-logins", text: (n) => `${plural(n, "login", "logins")} waiting to be linked` },
 ];

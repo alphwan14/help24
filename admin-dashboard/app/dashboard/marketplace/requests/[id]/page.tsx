@@ -190,7 +190,7 @@ export default async function MarketplaceRequestPage({ params }: PageProps) {
   return (
     <div className="space-y-5">
       <Link
-        href={assigned ? "/dashboard/marketplace/active-jobs" : "/dashboard/marketplace/requests?status=open"}
+        href={assigned ? "/dashboard/marketplace/active-jobs" : "/dashboard/marketplace/requests?view=needs"}
         className="text-[12.5px] font-semibold text-gray-500 hover:text-gray-800"
       >
         ← {assigned ? "Active jobs" : "Requests"}

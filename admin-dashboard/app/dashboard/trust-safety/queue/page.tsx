@@ -5,6 +5,7 @@ import ReportsTable from "@/components/moderation/ReportsTable";
 import SummaryStrip from "@/components/moderation/SummaryStrip";
 import { EmptyState, ErrorState, Pagination } from "@/components/moderation/States";
 import { getCurrentAdmin } from "@/lib/api";
+import { CHIP_OFF, CHIP_ON, CHIP_ROW } from "@/lib/chips";
 import { getModerationSummary, listReports, settle } from "@/lib/moderation-api";
 import { hrefWith, param, reportApiQuery, reportFilterValues, type SearchParams } from "@/lib/moderation-query";
 
@@ -53,7 +54,7 @@ export default async function QueuePage({ searchParams }: PageProps) {
     <div className="space-y-5">
       <SummaryStrip summary={summary} />
 
-      <nav aria-label="Queue scope" className="flex gap-2 flex-wrap">
+      <nav aria-label="Queue scope" className={CHIP_ROW}>
         {SCOPES.map((s) => {
           const active = s.key === scope.key;
           return (
@@ -61,9 +62,7 @@ export default async function QueuePage({ searchParams }: PageProps) {
               key={s.key}
               href={hrefWith(PATH, sp, { scope: s.key === "all" ? undefined : s.key, offset: undefined })}
               aria-current={active ? "page" : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                active ? "bg-gray-900 text-on-action border-gray-900" : "bg-surface text-gray-600 border-gray-200 hover:bg-gray-50"
-              }`}
+              className={active ? CHIP_ON : CHIP_OFF}
             >
               {s.label}
             </Link>

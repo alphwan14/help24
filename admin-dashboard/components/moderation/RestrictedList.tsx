@@ -1,9 +1,9 @@
-import Link from "next/link";
+import { Suspense } from "react";
+import RecordList, { type RecordItem } from "@/components/RecordList";
 import RestoringAccess from "@/app/dashboard/disputes/RestoringAccess";
 import { getCurrentAdmin } from "@/lib/api";
 import { listRestricted, settle, type RestrictedRow } from "@/lib/moderation-api";
 import { age, fmtDateTime, RESTRICTION_KIND_LABELS } from "@/lib/moderation-labels";
-import { Avatar } from "./Badges";
 import { EmptyState, ErrorState } from "./States";
 
 const BASE = "/dashboard/trust-safety";
@@ -38,9 +38,6 @@ export default async function RestrictedList({
         <EmptyState title={empty.title} body={empty.body} />
       ) : (
         <>
-          <p className="text-[13px] text-gray-500">
-            {rows.length} account{rows.length === 1 ? "" : "s"}
-          </p>
           <RestrictedTable rows={rows} showKind={kinds.length > 1} />
         </>
       )}
@@ -50,72 +47,42 @@ export default async function RestrictedList({
 
 function RestrictedTable({ rows, showKind }: { rows: RestrictedRow[]; showKind: boolean }) {
   const now = Date.now();
+  const items: RecordItem[] = rows.map((r) => {
+    const href = `${BASE}/users/${encodeURIComponent(r.user_id)}`;
+    const endsIn = r.ends_at ? Date.parse(r.ends_at) - now : null;
+    const by = r.created_by_system ? "the system" : r.created_by_admin?.name || r.created_by_admin?.email || "an admin";
+    return {
+      id: r.id,
+      href,
+      person: { name: r.user.name ?? "Unnamed account", photo: r.user.avatar ?? null },
+      title: r.user.name ?? "Unnamed account",
+      marks: [
+        ...(showKind ? [{ label: RESTRICTION_KIND_LABELS[r.kind] ?? r.kind, tone: "caution" as const }] : []),
+        ...(endsIn !== null && endsIn < 86_400_000 ? [{ label: "Ends within a day", tone: "info" as const }] : []),
+      ],
+      lines: [[r.reason], [`Ref ${r.reference}`, `Decided by ${by}`, r.report_id ? "from a report" : null]],
+      aside: `Since ${age(r.starts_at, now)} ago`,
+      asideMuted: true,
+      asideSub: r.ends_at ? `Ends ${fmtDateTime(r.ends_at)}` : "No end date",
+      tags: showKind ? [r.kind] : [],
+      search: [r.user_id, r.reference].join(" "),
+      actions: [
+        { label: "Open account", href },
+        ...(r.report_id ? [{ label: "Open the report", href: `${BASE}/reports/${r.report_id}` }] : []),
+        { label: "Copy reference", copy: r.reference, what: "Reference" },
+      ],
+    };
+  });
   return (
-    <div className="card overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm min-w-[760px]">
-          <thead>
-            <tr className="border-b border-gray-100 bg-gray-50/80">
-              {["Account", showKind ? "Restriction" : null, "Reason shown to them", "Since", "Ends", "Decided by", ""]
-                .filter((h): h is string => h !== null)
-                .map((h) => (
-                  <th key={h || "open"} className="px-4 py-3 text-left text-[11px] font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">
-                    {h}
-                  </th>
-                ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-50 align-top">
-            {rows.map((r) => {
-              const endsIn = r.ends_at ? Date.parse(r.ends_at) - now : null;
-              return (
-                <tr key={r.id} className="hover:bg-gray-50/60">
-                  <td className="px-4 py-3">
-                    <Link href={`${BASE}/users/${encodeURIComponent(r.user_id)}`} className="flex items-center gap-2.5 group">
-                      <Avatar name={r.user.name} src={r.user.avatar} size={28} />
-                      <span className="text-[13px] font-medium text-gray-800 group-hover:underline truncate max-w-[170px]">
-                        {r.user.name ?? "Unnamed account"}
-                      </span>
-                    </Link>
-                  </td>
-                  {showKind && (
-                    <td className="px-4 py-3 whitespace-nowrap text-[12.5px] font-semibold text-gray-700">{RESTRICTION_KIND_LABELS[r.kind] ?? r.kind}</td>
-                  )}
-                  <td className="px-4 py-3 text-[12.5px] text-gray-700 max-w-[320px]">
-                    <span className="line-clamp-2">{r.reason}</span>
-                    <span className="block font-mono text-[10.5px] text-gray-400 mt-0.5">Ref {r.reference}</span>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-[12.5px] text-gray-600" title={fmtDateTime(r.starts_at)}>
-                    {age(r.starts_at, now)} ago
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-[12.5px]">
-                    {r.ends_at ? (
-                      <span className={endsIn !== null && endsIn < 86_400_000 ? "text-caution-700 font-semibold" : "text-gray-600"} title={fmtDateTime(r.ends_at)}>
-                        {fmtDateTime(r.ends_at)}
-                      </span>
-                    ) : (
-                      <span className="text-gray-400">No end date</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-[12.5px] text-gray-600">
-                    {r.created_by_system ? "System" : r.created_by_admin?.name || r.created_by_admin?.email || "—"}
-                    {r.report_id && (
-                      <Link href={`${BASE}/reports/${r.report_id}`} className="block text-[11.5px] text-info-700 hover:underline">
-                        From a report
-                      </Link>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right">
-                    <Link href={`${BASE}/users/${encodeURIComponent(r.user_id)}`} className="text-[12.5px] font-semibold text-info-700 hover:underline">
-                      Open →
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <Suspense>
+      <RecordList
+        items={items}
+        views={showKind ? [...new Set(rows.map((r) => r.kind))].map((k) => ({ id: k, label: RESTRICTION_KIND_LABELS[k] ?? k })) : undefined}
+        noun={["account", "accounts"]}
+        searchPlaceholder="Search name, reason, reference"
+        emptyTitle="Nobody here."
+        testId="restricted-list"
+      />
+    </Suspense>
   );
 }

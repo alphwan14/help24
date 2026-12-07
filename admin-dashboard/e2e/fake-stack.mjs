@@ -455,7 +455,7 @@ export async function startFakeStack({ port, siteUrl, redirectAllowList, templat
           ? links.filter((l) => l.subject === eq("subject")).map((l) => {
               const person = people.get(l.help24);
               return embedRole
-                ? { help24_user_id: l.help24, users: person ? { role: person.role } : null }
+                ? { help24_user_id: l.help24, users: person ? { role: person.role, avatar_url: person.avatar_url ?? null, profile_image: null } : null }
                 : { help24_user_id: l.help24 };
             })
           : []);

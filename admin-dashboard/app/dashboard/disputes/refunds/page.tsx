@@ -1,6 +1,9 @@
 import { createServiceClient } from "@/lib/supabase-server";
 import { fmtKes } from "@/lib/post-display";
-import DataTable from "@/components/DataTable";
+import { Suspense } from "react";
+import RecordList from "@/components/RecordList";
+import { attachBuyers, type TxBuyer } from "@/lib/transaction-posts";
+import { paymentItem, paymentViews } from "@/lib/payment-items";
 
 // Rendered per request. `revalidate = 60` read as "at most a minute old", but
 // Next rebuilds such a page only when someone asks, and answers that request
@@ -18,14 +21,11 @@ type TxRow = {
   mpesa_receipt: string | null;
   created_at: string;
   posts: { title: string | null } | null;
+  buyer: TxBuyer;
 };
 
 // Whole KES, like every other money figure here (see lib/money-units.test.mjs).
-const fmtKES = fmtKes;
 
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-KE", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 async function getRefunds() {
   const db = createServiceClient();
@@ -35,13 +35,14 @@ async function getRefunds() {
     .in("status", ["refunded", "refund_requested", "cancelled"])
     .order("created_at", { ascending: false })
     .limit(200);
-  return (data ?? []) as unknown as TxRow[];
+  return (await attachBuyers(db, (data ?? []) as unknown as Array<{ buyer_user_id: string | null }>)) as unknown as TxRow[];
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  refunded: "bg-green-100 text-green-700",
-  refund_requested: "bg-yellow-100 text-yellow-700",
-  cancelled: "bg-red-100 text-red-700",
+
+const REFUND_WORDS: Record<string, string> = {
+  refunded: "Refunded",
+  refund_requested: "Refund requested",
+  cancelled: "Cancelled",
 };
 
 export default async function RefundsPage() {
@@ -50,61 +51,32 @@ export default async function RefundsPage() {
     .filter((r) => r.status === "refunded")
     .reduce((s, r) => s + (r.total_paid ?? 0), 0);
 
-  const columns = [
-    {
-      key: "id",
-      label: "Transaction",
-      render: (r: TxRow) => (
-        <div>
-          <p className="font-mono text-xs text-gray-900">{r.id.slice(0, 12)}…</p>
-          {r.mpesa_receipt && <p className="text-xs text-gray-400">{r.mpesa_receipt}</p>}
-        </div>
-      ),
-    },
-    {
-      key: "request",
-      label: "Request",
-      render: (r: TxRow) => (
-        <span className="text-gray-700 max-w-[200px] truncate block">
-          {r.posts?.title || r.post_id.slice(0, 12) + "…"}
-        </span>
-      ),
-    },
-    {
-      key: "status",
-      label: "Status",
-      render: (r: TxRow) => (
-        <span className={`badge ${STATUS_COLORS[r.status] ?? "bg-gray-100 text-gray-600"}`}>
-          {r.status.replace(/_/g, " ")}
-        </span>
-      ),
-    },
-    {
-      key: "total_paid",
-      label: "Amount",
-      render: (r: TxRow) => <span className="font-semibold">{fmtKES(r.total_paid)}</span>,
-    },
-    {
-      key: "created_at",
-      label: "Date",
-      render: (r: TxRow) => <span className="text-gray-500 text-xs">{fmtDate(r.created_at)}</span>,
-    },
-  ];
-
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {(["refunded", "refund_requested", "cancelled"] as const).map((s) => (
           <div key={s} className="card p-4">
-            <p className="text-xs text-gray-400 mb-1 capitalize">{s.replace(/_/g, " ")}</p>
-            <p className="text-2xl font-bold text-gray-900">{rows.filter((r) => r.status === s).length}</p>
+            <p className="mb-1 text-xs text-gray-400">{REFUND_WORDS[s]}</p>
+            <p className="text-2xl font-bold text-gray-900 tabular-nums">{rows.filter((r) => r.status === s).length}</p>
           </div>
         ))}
       </div>
       <p className="text-sm text-gray-500">
-        {rows.length} total · {fmtKES(totalRefunded)} refunded
+        {rows.length} total · {fmtKes(totalRefunded)} refunded
       </p>
-      <DataTable columns={columns} rows={rows} emptyMessage="No refund records found." />
+      <Suspense>
+        <RecordList
+          items={rows.map((r) => {
+            const item = paymentItem(r);
+            return { ...item, status: item.status && { ...item.status, label: REFUND_WORDS[r.status] ?? item.status.label } };
+          })}
+          views={paymentViews(["refunded", "refund_requested", "cancelled"]).map((v) => ({ ...v, label: REFUND_WORDS[v.id] ?? v.label }))}
+          noun={["record", "records"]}
+          searchPlaceholder="Search request, buyer, code, ID"
+          emptyTitle="No refunds or cancellations."
+          testId="refunds-list"
+        />
+      </Suspense>
     </div>
   );
 }
