@@ -458,7 +458,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                         _ExpandableText(text: post.description.trim(), isDark: isDark),
                       ],
                       ..._buildDetailsSection(isDark),
-                      if (post.type == PostType.request && post.price > 0) ...[
+                      if (post.type == PostType.request &&
+                          post.price > 0 &&
+                          PaymentCopy.protectionApplies(post.status)) ...[
                         const SizedBox(height: 24),
                         _PaymentProtectionCard(isDark: isDark, isAuthor: isAuthor),
                       ],
