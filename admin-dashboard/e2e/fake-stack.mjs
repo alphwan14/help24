@@ -455,7 +455,7 @@ export async function startFakeStack({ port, siteUrl, redirectAllowList, templat
           ? links.filter((l) => l.subject === eq("subject")).map((l) => {
               const person = people.get(l.help24);
               return embedRole
-                ? { help24_user_id: l.help24, users: person ? { role: person.role, avatar_url: person.avatar_url ?? null, profile_image: null } : null }
+                ? { help24_user_id: l.help24, users: person ? { role: person.role, avatar_url: person.photo ?? null, profile_image: null } : null }
                 : { help24_user_id: l.help24 };
             })
           : []);
@@ -547,7 +547,10 @@ export async function startFakeStack({ port, siteUrl, redirectAllowList, templat
       if (!a || !a.active) return apiFail(404, "No admin record found for this account.");
       a.token = "arb-" + randomUUID(); // one live token per admin: minting retires the last
       restores.set(email, (restores.get(email) ?? 0) + 1);
-      return send(201, { email: a.email, name: a.name, role: a.role, token: a.token, avatar_url: personByEmail(email)?.photo ?? null });
+      // As production replies (admin-invites-public.controller.ts): no photo.
+      // The service finds one, but the controller has never passed it on, and a
+      // fake that did hid exactly that from the account card's tests.
+      return send(201, { email: a.email, name: a.name, role: a.role, token: a.token });
     }
     if (p.startsWith("/admin/support/")) {
       const a = adminByToken();
