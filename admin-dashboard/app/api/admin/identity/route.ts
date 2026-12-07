@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentAdmin } from "@/lib/api";
-import { adminPhoto, rememberAdminPhoto, rememberGreetingName } from "@/lib/greeting-cookie";
+import { adminPhoto, rememberGreetingName, rememberLookedUpPhoto } from "@/lib/greeting-cookie";
 import { httpsUrl, resolveAdminIdentity } from "@/lib/admin-identity";
 import { getSessionUser } from "@/lib/supabase-server";
 import { maskMediaUrl } from "@/lib/media-link";
@@ -52,6 +52,6 @@ async function photoForCard(): Promise<string | null> {
   if (!identity) return null; // could not tell: try again next time
   const meta = user.user_metadata as Record<string, unknown> | undefined;
   const photo = identity.photo ?? httpsUrl(meta?.avatar_url) ?? httpsUrl(meta?.picture);
-  await rememberAdminPhoto(photo);
+  await rememberLookedUpPhoto(photo);
   return photo;
 }

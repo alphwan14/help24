@@ -200,6 +200,8 @@ try {
   /* ════════════════════════════════════════════════════════════════════ */
   section("settings and changing a password");
   const gateMark = fake.log.length;
+  const ALICE_PHOTO = "https://photos.help24.test/alice.jpg";
+  fake.setPhoto(ALICE, ALICE_PHOTO);
   await signIn(ALICE, ALICE_PW1);
   await waitFor(`location.pathname.startsWith('/dashboard')`, "admin lands in dashboard");
   // The admin gate resolves link AND role in ONE query (users(role, …) embed); a
@@ -213,6 +215,18 @@ try {
   check("admin gate: identity + role in one round trip, no separate users lookup",
     gateCalls.some((l) => l.path === "/rest/v1/user_auth_identities" && /users\(role[,)]/.test(l.select)) && roleLookups.length === 0,
     `${roleLookups.length} separate role lookups`);
+  // The account card's photo. Sign-in's restore reply carries none (as in
+  // production), so the identity route looks it up once from the access check.
+  // A session an older build marked "none" must be looked up again, not stuck
+  // on initials: that is what the owner saw on 2026-12-07.
+  {
+    const PHOTO = ALICE_PHOTO;
+    const photoNow = () => evaluate(`fetch("/api/admin/identity", { cache: "no-store" }).then((r) => r.json()).then((j) => j.avatar_url ?? null)`);
+    check("account card: an admin's profile photo reaches the sidebar though sign-in's reply has none", (await photoNow()) === PHOTO, await photoNow());
+    await send("Network.setCookie", { name: "h24_admin_photo", value: "none", url: APP, httpOnly: true, path: "/" });
+    check("account card: a session marked \"none\" by an older build is looked up again", (await photoNow()) === PHOTO, await photoNow());
+    fake.setPhoto(ALICE, null);
+  }
   // The sign-in page reaches the dashboard by a client-side navigation too; Sign
   // out must work from there without a page load in between.
   await waitFor(`!document.body.innerText.includes('Opening the console')`, "shell ready", 30000).catch(() => {});

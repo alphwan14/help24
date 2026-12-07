@@ -49,32 +49,53 @@ export async function forgetGreetingName(): Promise<void> {
  */
 export const ADMIN_PHOTO_COOKIE = "h24_admin_photo";
 
-/** Stored when the photo was looked up and there is none, so the identity
- *  route does not look again on every call. */
-const NO_PHOTO = "none";
+/**
+ * Stored when the identity route looked the photo up and there is none, so it
+ * does not look again on every call. Only that lookup may write it: sign-in
+ * hands over whatever the backend's restore reply carries, and that reply has
+ * not always carried the photo (its controller dropped the field), which left
+ * admins with a photo marked as having none. A value that is neither a link
+ * nor this marker (the old "none") counts as never looked up.
+ */
+const NO_PHOTO = "looked-up:none";
 
-export async function rememberAdminPhoto(url: string | null | undefined): Promise<void> {
-  const store = await cookies();
+const PHOTO_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  path: "/",
+  maxAge: TWELVE_HOURS,
+};
+
+function photoLink(url: string | null | undefined): string | null {
   const v = (url ?? "").trim();
-  const known = /^https:\/\/\S+$/.test(v) && v.length <= 1500;
-  store.set(ADMIN_PHOTO_COOKIE, known ? v : NO_PHOTO, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: TWELVE_HOURS,
-  });
+  return /^https:\/\/\S+$/.test(v) && v.length <= 1500 ? v : null;
 }
 
 /**
- * The photo kept for this session: a link, null when there is none, or
- * undefined when it was never looked up (a session from before photos were
- * kept, or a cookie that expired before the session did).
+ * At sign-in: keep the photo the backend sent. Without one, forget any kept
+ * value so the identity route looks it up; an empty reply is not "no photo".
+ */
+export async function rememberAdminPhoto(url: string | null | undefined): Promise<void> {
+  const store = await cookies();
+  const link = photoLink(url);
+  if (link) store.set(ADMIN_PHOTO_COOKIE, link, PHOTO_COOKIE_OPTIONS);
+  else store.delete(ADMIN_PHOTO_COOKIE);
+}
+
+/** After the identity route's own lookup: the photo, or that there is none. */
+export async function rememberLookedUpPhoto(url: string | null): Promise<void> {
+  (await cookies()).set(ADMIN_PHOTO_COOKIE, photoLink(url) ?? NO_PHOTO, PHOTO_COOKIE_OPTIONS);
+}
+
+/**
+ * The photo kept for this session: a link, null when it was looked up and
+ * there is none, or undefined when it was never looked up.
  */
 export async function adminPhoto(): Promise<string | null | undefined> {
   const v = (await cookies()).get(ADMIN_PHOTO_COOKIE)?.value?.trim();
-  if (!v) return undefined;
-  return /^https:\/\//.test(v) ? v : null;
+  if (v === NO_PHOTO) return null;
+  return v && /^https:\/\//.test(v) ? v : undefined;
 }
 
 /** For the Overview layout's server render. Null when not known yet. */
