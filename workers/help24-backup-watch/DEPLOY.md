@@ -54,6 +54,8 @@ Then, from this folder, in your own terminal, run the command below. Wrangler pr
 npx wrangler secret put GITHUB_DISPATCH_TOKEN
 ```
 
+**"403 Resource not accessible by personal access token"** in an alert email means the token exists but Actions is set to *Read*, not *Read and write* (this happened on 2026-12-07). Fix it by editing the token. The token value stays the same, so the Worker needs no change.
+
 **When it expires:** if the Worker ever needs to start a backup with an expired token, the alert email says "GitHub refused: 401 ... make a new one". Create a new token the same way and run `secret put` again.
 
 ## Test after a change
