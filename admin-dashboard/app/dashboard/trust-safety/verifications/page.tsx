@@ -1,8 +1,11 @@
 import Link from "next/link";
 import RestoringAccess from "@/app/dashboard/disputes/RestoringAccess";
-import { Avatar } from "@/components/moderation/Badges";
+import { Suspense } from "react";
+import RecordList from "@/components/RecordList";
 import { EmptyState, ErrorState } from "@/components/moderation/States";
 import { getCurrentAdmin } from "@/lib/api";
+import { CHIP_OFF, CHIP_ON, CHIP_ROW } from "@/lib/chips";
+import { maskMediaUrl } from "@/lib/media-link";
 import { settle } from "@/lib/moderation-api";
 import { age, fmtDateTime } from "@/lib/moderation-labels";
 import {
@@ -54,7 +57,7 @@ export default async function VerificationsPage({ searchParams }: PageProps) {
         </div>
       )}
 
-      <nav aria-label="Verification status" className="flex gap-2 flex-wrap">
+      <nav aria-label="Verification status" className={CHIP_ROW}>
         {TABS.map((t) => {
           const active = t.key === tab.key;
           return (
@@ -62,9 +65,7 @@ export default async function VerificationsPage({ searchParams }: PageProps) {
               key={t.key}
               href={t.key === "pending" ? PATH : `${PATH}?status=${t.key}`}
               aria-current={active ? "page" : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                active ? "bg-gray-900 text-on-action border-gray-900" : "bg-surface text-gray-600 border-gray-200 hover:bg-gray-50"
-              }`}
+              className={active ? CHIP_ON : CHIP_OFF}
             >
               {t.label}
             </Link>
@@ -80,44 +81,40 @@ export default async function VerificationsPage({ searchParams }: PageProps) {
           body={tab.key === "pending" ? "Every provider who sent documents has had an answer." : undefined}
         />
       ) : (
-        <div className="card overflow-hidden">
-          <ul className="divide-y divide-gray-100">
-            {list.data.items.map((v) => {
+        <Suspense>
+          <RecordList
+            items={list.data.items.map((v) => {
               const name = v.person?.name?.trim() || "Unnamed member";
               const overdue = v.status === "pending" && Date.now() - new Date(v.submitted_at).getTime() > 24 * 3_600_000;
-              return (
-                <li key={v.id}>
-                  <Link href={`${PATH}/${v.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50">
-                    <Avatar name={name} src={v.person?.avatar_url ?? v.person?.profile_image ?? null} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13.5px] font-semibold text-gray-900 truncate">
-                        {name}
-                        {v.person?.profession && <span className="font-normal text-gray-500"> · {v.person.profession}</span>}
-                      </p>
-                      <p className="text-[12.5px] text-gray-500 truncate">
-                        {KIND_LABELS[v.kind]} · {v.document_label}
-                        {v.status === "pending"
-                          ? ` · sent ${age(v.submitted_at)} ago`
-                          : ` · ${v.status} ${fmtDateTime(v.reviewed_at)}`}
-                        {v.status === "rejected" && v.rejection_reason ? `: ${v.rejection_reason}` : ""}
-                      </p>
-                    </div>
-                    {overdue && (
-                      <span className="text-[11px] font-semibold rounded-md border border-critical-200 bg-critical-50 text-critical-700 px-1.5 py-0.5">
-                        Over 24 h
-                      </span>
-                    )}
-                    {v.kind === "care" && (
-                      <span className="text-[11px] font-semibold rounded-md border border-info-200 bg-info-50 text-info-700 px-1.5 py-0.5">
-                        Care
-                      </span>
-                    )}
-                  </Link>
-                </li>
-              );
+              const href = `${PATH}/${v.id}`;
+              return {
+                id: v.id,
+                href,
+                person: { name, photo: maskMediaUrl(v.person?.avatar_url ?? v.person?.profile_image ?? null) },
+                title: name,
+                marks: [
+                  ...(v.kind === "care" ? [{ label: "Care", tone: "info" as const }] : []),
+                  ...(overdue ? [{ label: "Over 24 h", tone: "critical" as const }] : []),
+                ],
+                lines: [
+                  [v.person?.profession, KIND_LABELS[v.kind], v.document_label],
+                  [v.status === "rejected" && v.rejection_reason ? `Rejected: ${v.rejection_reason}` : null],
+                ],
+                aside: v.status === "pending" ? `Sent ${age(v.submitted_at)} ago` : fmtDateTime(v.reviewed_at),
+                asideMuted: true,
+                tags: [v.kind, ...(overdue ? ["overdue"] : [])],
+                actions: [
+                  { label: v.status === "pending" ? "Review documents" : "Open verification", href },
+                  ...(v.person?.id ? [{ label: "Open member", href: `/dashboard/users/${encodeURIComponent(v.person.id)}` }] : []),
+                ],
+              };
             })}
-          </ul>
-        </div>
+            noun={["verification", "verifications"]}
+            searchPlaceholder="Search name, trade, document"
+            emptyTitle="Nothing here."
+            testId="verifications-list"
+          />
+        </Suspense>
       )}
     </div>
   );

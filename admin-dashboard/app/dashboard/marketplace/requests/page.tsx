@@ -1,10 +1,10 @@
-import Link from "next/link";
-import { FilterLink, FilterResults, FilterScope } from "@/components/FilterTransition";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { FilterResults, FilterScope } from "@/components/FilterTransition";
 import { createServiceClient } from "@/lib/supabase-server";
-import DataTable from "@/components/DataTable";
+import RecordList, { type RecordMark } from "@/components/RecordList";
 import { ErrorState } from "@/components/moderation/States";
-import { PhoneLink } from "@/components/marketplace/People";
-import { PostStatusBadge, archivedRowClass } from "@/components/PostStatusBadge";
+import { postItem } from "@/lib/post-items";
 import { requestBudgetLabel, schemasByName, smartAnswerLines, type Json } from "@/lib/post-display";
 import { CANNOT_TAKE_WORK, loadMatchingData } from "@/lib/marketplace-people";
 import { candidatesFor, countByTier, type MatchTier } from "@/lib/provider-matching";
@@ -26,27 +26,19 @@ type RequestRow = {
   selected_provider_id: string | null;
   created_at: string;
   attributes: Json | null;
-  users: { name: string | null; email: string | null; phone_number: string | null } | null;
+  users: { name: string | null; email: string | null; phone_number: string | null; avatar_url: string | null; profile_image: string | null } | null;
 };
 
-const STATUS_FILTERS = ["all", "open", "assigned"] as const;
-type StatusFilter = (typeof STATUS_FILTERS)[number];
 
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-KE", { day: "2-digit", month: "short", year: "numeric" });
-}
 
-async function getRequests(status: StatusFilter) {
+async function getRequests() {
   const db = createServiceClient();
-  let query = db
+  const query = db
     .from("posts")
-    .select("id, title, description, category, location, latitude, longitude, price, pricing_type, urgency, status, archived_at, author_user_id, selected_provider_id, created_at, attributes, users(name, email, phone_number)")
+    .select("id, title, description, category, location, latitude, longitude, price, pricing_type, urgency, status, archived_at, author_user_id, selected_provider_id, created_at, attributes, users(name, email, phone_number, avatar_url, profile_image)")
     .eq("type", "request")
     .order("created_at", { ascending: false })
     .limit(200);
-
-  if (status === "open") query = query.is("selected_provider_id", null);
-  if (status === "assigned") query = query.not("selected_provider_id", "is", null);
 
   const { data, error } = await query;
   // A failed read is an error on screen, never "No requests found."
@@ -79,28 +71,31 @@ async function getSupply(rows: RequestRow[]): Promise<Map<string, Record<MatchTi
   return out;
 }
 
-function SupplyCell({ counts }: { counts: Record<MatchTier, number> }) {
-  if (counts.same) return <span className="badge bg-positive-100 text-positive-700">{counts.same} doing this work</span>;
-  if (counts.related) return <span className="badge bg-info-100 text-info-700">{counts.related} in a related trade</span>;
-  if (counts.mentions) return <span className="badge bg-gray-100 text-gray-600">{counts.mentions} possible</span>;
-  return (
-    <span className="text-[12.5px] font-semibold text-critical-700" title="Nobody on Help24 has a trade or open offer that fits">
-      Nobody
-    </span>
-  );
+/** Who could take it, strongest evidence first, as a mark after the title. */
+function supplyMark(counts: Record<MatchTier, number>): RecordMark {
+  if (counts.same) return { label: `${counts.same} doing this work`, tone: "positive" };
+  if (counts.related) return { label: `${counts.related} in a related trade`, tone: "info" };
+  if (counts.mentions) return { label: `${counts.mentions} possible`, tone: "neutral" };
+  return { label: "Nobody can take it", tone: "critical", title: "Nobody on Help24 has a trade or open offer that fits" };
 }
+
+const URGENCY: Record<string, RecordMark> = {
+  urgent: { label: "Urgent", tone: "critical" },
+  soon: { label: "Soon", tone: "caution" },
+};
+
 
 export default async function MarketplaceRequestsPage({
   searchParams,
 }: {
   searchParams: Promise<{ status?: string }>;
 }) {
+  // The Open / Assigned tabs became views of one list; old links keep working.
   const params = await searchParams;
-  const status: StatusFilter = STATUS_FILTERS.includes(params.status as StatusFilter)
-    ? (params.status as StatusFilter)
-    : "all";
+  if (params.status === "open") redirect("/dashboard/marketplace/requests?view=needs");
+  if (params.status === "assigned") redirect("/dashboard/marketplace/requests?view=assigned");
 
-  const [{ rows, error: loadError }, schemas] = await Promise.all([getRequests(status), getSchemas()]);
+  const [{ rows, error: loadError }, schemas] = await Promise.all([getRequests(), getSchemas()]);
 
   // A failed check is shown as a failed check — never as "Nobody".
   let supply: Map<string, Record<MatchTier, number>> | null = null;
@@ -111,118 +106,32 @@ export default async function MarketplaceRequestsPage({
     supplyError = e instanceof Error ? e.message : String(e);
   }
 
-  const columns = [
-    {
-      key: "title",
-      label: "Title",
-      render: (r: RequestRow) => {
-        const answers = smartAnswerLines(
-          schemas.get(r.category?.toLowerCase() ?? "") ?? null,
-          "request",
-          r.attributes,
-        );
-        return (
-          <div className="max-w-xs">
-            <Link href={`/dashboard/marketplace/requests/${r.id}`} className="font-medium text-gray-900 truncate block hover:underline">
-              {r.title}
-            </Link>
-            <p className="text-xs text-gray-400">{r.category} · {r.location}</p>
-            {answers.length > 0 && (
-              <p className="text-xs text-indigo-500 truncate" title={answers.join("\n")}>
-                {answers.join(" · ")}
-              </p>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      key: "author",
-      label: "Posted By",
-      render: (r: RequestRow) => (
-        <div className="min-w-0">
-          <p className="text-gray-600 truncate">
-            {r.users?.name || r.users?.email || r.author_user_id?.slice(0, 12) || "—"}
-          </p>
-          <PhoneLink phone={r.users?.phone_number} compact />
-        </div>
-      ),
-    },
-    {
-      key: "supply",
-      label: "Could take it",
-      render: (r: RequestRow) => {
-        if (!needsProvider(r)) return <span className="text-gray-300">—</span>;
-        const counts = supply?.get(r.id);
-        if (!counts) return <span className="text-gray-300" title="Couldn't check">?</span>;
-        return (
-          <Link href={`/dashboard/marketplace/requests/${r.id}`} className="hover:opacity-80">
-            <SupplyCell counts={counts} />
-          </Link>
-        );
-      },
-    },
-    {
-      key: "price",
-      label: "Budget",
-      render: (r: RequestRow) => (
-        <span className={`font-medium ${(!r.price || r.price <= 0) ? "text-gray-500" : ""}`}>
-          {requestBudgetLabel(r.price)}
-        </span>
-      ),
-    },
-    {
-      key: "urgency",
-      label: "Urgency",
-      render: (r: RequestRow) => {
-        const colors: Record<string, string> = {
-          urgent: "bg-red-100 text-red-700",
-          soon: "bg-amber-100 text-amber-700",
-          flexible: "bg-gray-100 text-gray-600",
-        };
-        return (
-          <span className={`badge ${colors[r.urgency] ?? "bg-gray-100 text-gray-600"}`}>{r.urgency}</span>
-        );
-      },
-    },
-    {
-      key: "status",
-      label: "Status",
-      render: (r: RequestRow) => (
-        <PostStatusBadge status={r.status} archivedAt={r.archived_at} />
-      ),
-    },
-    {
-      key: "created_at",
-      label: "Posted",
-      render: (r: RequestRow) => <span className="text-gray-500">{fmtDate(r.created_at)}</span>,
-    },
-  ];
+  const items = rows.map((r) => {
+    const answers = smartAnswerLines(schemas.get(r.category?.toLowerCase() ?? "") ?? null, "request", r.attributes);
+    const counts = needsProvider(r) ? supply?.get(r.id) : undefined;
+    const supplyM = counts ? supplyMark(counts) : null;
+    const tags = [
+      ...(needsProvider(r) ? ["needs"] : []),
+      ...(r.selected_provider_id ? ["assigned"] : []),
+      ...(supplyM?.tone === "critical" ? ["nobody"] : []),
+      ...(r.urgency === "urgent" ? ["urgent"] : []),
+    ];
+    return postItem(r, {
+      author: r.users,
+      authorLabel: "client",
+      money: requestBudgetLabel(r.price),
+      details: answers,
+      marks: [...(URGENCY[r.urgency] ? [URGENCY[r.urgency]] : []), ...(supplyM ? [supplyM] : [])],
+      tags,
+    });
+  });
 
   return (
     <FilterScope>
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-gray-500 text-sm">{rows.length} results</p>
-        <div className="flex gap-1 bg-gray-100 rounded-lg p-1">
-          {STATUS_FILTERS.map((f) => (
-            // A client-side transition, not an <a>: the plain anchor reloaded
-            // the whole dashboard on every filter click.
-            <FilterLink
-              key={f}
-              href={`/dashboard/marketplace/requests?status=${f}`}
-              active={status === f}
-              className="px-4 py-1.5 rounded-md text-sm font-medium transition-colors capitalize text-gray-500 hover:text-gray-700"
-              activeClassName="px-4 py-1.5 rounded-md text-sm font-medium transition-colors capitalize bg-surface shadow-sm text-gray-900"
-            >
-              {f}
-            </FilterLink>
-          ))}
-        </div>
-      </div>
       {supplyError && (
         <p className="card p-3 text-[12.5px] text-critical-700">
-          Couldn&apos;t work out who could take these requests ({supplyError}). The &ldquo;Could take it&rdquo; column shows ? because of
+          Couldn&apos;t work out who could take these requests ({supplyError}). Rows show no &ldquo;could take it&rdquo; count because of
           that, not because nobody can.
         </p>
       )}
@@ -230,12 +139,21 @@ export default async function MarketplaceRequestsPage({
         {loadError ? (
           <ErrorState message={`Requests could not be loaded: ${loadError}`} />
         ) : (
-          <DataTable
-            columns={columns}
-            rows={rows}
-            emptyMessage="No requests found."
-            rowClassName={(r) => archivedRowClass(r.archived_at)}
-          />
+          <Suspense>
+            <RecordList
+              items={items}
+              views={[
+                { id: "needs", label: "Needs a provider" },
+                { id: "assigned", label: "Provider chosen" },
+                { id: "nobody", label: "Nobody can take it" },
+                { id: "urgent", label: "Urgent" },
+              ]}
+              noun={["request", "requests"]}
+              searchPlaceholder="Search title, client, phone, area"
+              emptyTitle="No requests found."
+              testId="requests-list"
+            />
+          </Suspense>
         )}
       </FilterResults>
     </div>

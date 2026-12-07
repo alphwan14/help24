@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import RecordList from "@/components/RecordList";
 import { CreateAgent } from "@/components/partners/AdminPartnerControls";
 import { MethodSplit, SummaryTiles, WeeklyBars } from "@/components/partners/PartnerViews";
 import { getCurrentAdmin } from "@/lib/api";
@@ -42,51 +44,44 @@ export default async function PartnersPage() {
 
       <SummaryTiles summary={all} failed={progress.failed} />
 
-      <section className="card overflow-x-auto" aria-label="Agents">
-        <table className="w-full text-[13px]">
-          <thead>
-            <tr className="text-left text-[11.5px] text-gray-500 border-b border-gray-100">
-              <th className="px-4 py-2.5 font-medium">Agent</th>
-              <th className="px-4 py-2.5 font-medium">Code</th>
-              <th className="px-4 py-2.5 font-medium text-right">Credited</th>
-              <th className="px-4 py-2.5 font-medium text-right">Qualified</th>
-              <th className="px-4 py-2.5 font-medium text-right">In progress</th>
-              <th className="px-4 py-2.5 font-medium text-right">Rate</th>
-              <th className="px-4 py-2.5 font-medium text-right">Last 7 days</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {rows.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-6 text-center text-gray-400">
-                  {agents.failed ? "Could not be read just now — reload to try again." : "No agents yet. Add the first one to give them a code."}
-                </td>
-              </tr>
-            ) : (
-              rows.map(({ agent: a, s, last }) => {
-                const decided = s.qualified + s.notQualified;
-                return (
-                  <tr key={a.id}>
-                    <td className="px-4 py-2.5">
-                      <Link href={`/dashboard/partners/${a.id}`} className="font-medium text-gray-900 hover:underline">{a.display_name}</Link>
-                      <p className="text-[11.5px] text-gray-400">
-                        {KIND_LABELS[a.kind] ?? a.kind}
-                        {last && ` · last credit ${new Date(last).toLocaleDateString("en-KE", { day: "2-digit", month: "short", timeZone: "Africa/Nairobi" })}`}
-                      </p>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono">{a.code}</td>
-                    <td className="px-4 py-2.5 text-right font-tabular">{s.credited}</td>
-                    <td className="px-4 py-2.5 text-right font-tabular font-semibold">{s.qualified}</td>
-                    <td className="px-4 py-2.5 text-right font-tabular">{s.inProgress}</td>
-                    <td className="px-4 py-2.5 text-right font-tabular">{decided ? `${Math.round((s.qualified / decided) * 100)}%` : "—"}</td>
-                    <td className="px-4 py-2.5 text-right font-tabular">{s.thisWeek}</td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </section>
+      {rows.length === 0 ? (
+        <p className="py-6 text-center text-[13px] text-gray-400">
+          {agents.failed ? "Could not be read just now. Reload to try again." : "No agents yet. Add the first one to give them a code."}
+        </p>
+      ) : (
+        <Suspense>
+          <RecordList
+            items={rows.map(({ agent: a, s, last }) => {
+              const decided = s.qualified + s.notQualified;
+              const href = `/dashboard/partners/${a.id}`;
+              return {
+                id: a.id,
+                href,
+                person: { name: a.display_name },
+                title: a.display_name,
+                marks: [{ label: KIND_LABELS[a.kind] ?? a.kind, tone: "neutral" as const }],
+                lines: [
+                  [`Code ${a.code}`, last ? `last credit ${new Date(last).toLocaleDateString("en-KE", { day: "2-digit", month: "short", timeZone: "Africa/Nairobi" })}` : "no credits yet"],
+                  [`${s.credited} credited`, `${s.inProgress} in progress`, decided ? `${Math.round((s.qualified / decided) * 100)}% qualify` : null, `${s.thisWeek} in the last 7 days`],
+                ],
+                aside: `${s.qualified} qualified`,
+                tags: s.thisWeek > 0 ? ["week"] : [],
+                search: a.code,
+                actions: [
+                  { label: "Open agent", href },
+                  { label: "Copy code", copy: a.code, what: "Code" },
+                ],
+              };
+            })}
+            views={[{ id: "week", label: "Credited this week" }]}
+            allLabel="All agents"
+            noun={["agent", "agents"]}
+            searchPlaceholder="Search agent or code"
+            emptyTitle="No agents yet."
+            testId="agents-list"
+          />
+        </Suspense>
+      )}
 
       {paused.length > 0 && (
         <details className="text-[12px] text-gray-400" data-testid="paused-agents">

@@ -1,30 +1,16 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { FilterLink, FilterResults, FilterScope } from "@/components/FilterTransition";
-import DataTable from "@/components/DataTable";
+import RecordList from "@/components/RecordList";
+import { disputeItem } from "@/lib/dispute-items";
 import RestoringAccess from "./RestoringAccess";
 import { getCurrentAdmin, getOpenDisputes, startEarly, type DisputeListItem } from "@/lib/api";
 import { disconnectArbitration } from "@/lib/disputes-actions";
-import {
-  normalizeStatus,
-  STATUS_STYLES,
-  STATUS_LABELS,
-  PRIORITY_STYLES,
-  formatSlaAge,
-} from "@/lib/dispute-status";
+import { CHIP_OFF, CHIP_ON, CHIP_ROW } from "@/lib/chips";
 
 // Always render fresh — disputes are live operational data.
 export const dynamic = "force-dynamic";
 
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-KE", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
-function fmtKES(n: number) {
-  return `KES ${n.toLocaleString("en-KE")}`;
-}
+
 
 const FILTERS = ["open", "reviewing", "resolved", "escalated"] as const;
 
@@ -45,83 +31,6 @@ export default async function DisputesPage({ searchParams }: PageProps) {
   // 2. Load the queue from NestJS (no direct DB access).
   const disputes = await disputesRequest;
 
-  const columns = [
-    {
-      key: "id",
-      label: "Dispute",
-      render: (r: DisputeListItem) => (
-        <div>
-          <Link
-            href={`/dashboard/disputes/${r.id}`}
-            className="font-mono text-xs text-blue-600 hover:underline"
-          >
-            {r.id.slice(0, 12)}…
-          </Link>
-          <p className="text-xs text-gray-400 mt-0.5">{fmtDate(r.created_at)}</p>
-        </div>
-      ),
-    },
-    {
-      key: "post",
-      label: "Job",
-      render: (r: DisputeListItem) => (
-        <span className="text-gray-700 text-sm truncate max-w-[160px] block">
-          {r.posts?.title ?? "—"}
-        </span>
-      ),
-    },
-    {
-      key: "priority",
-      label: "Priority",
-      render: (r: DisputeListItem) => (
-        <span className={`badge ${PRIORITY_STYLES[r.priority] ?? "bg-gray-100 text-gray-600"}`}>
-          {r.priority}
-        </span>
-      ),
-    },
-    {
-      key: "amount",
-      label: "At Stake",
-      render: (r: DisputeListItem) => (
-        <span className="font-semibold text-amber-700 text-sm">
-          {r.transactions ? fmtKES(r.transactions.amount) : "—"}
-        </span>
-      ),
-    },
-    {
-      key: "sla",
-      label: "Age",
-      render: (r: DisputeListItem) => {
-        const breaching = r.sla_age_ms > 3 * 86_400_000 && !r.resolved_at;
-        return (
-          <span className={`text-xs font-semibold ${breaching ? "text-red-600" : "text-gray-500"}`}>
-            {formatSlaAge(r.sla_age_ms)}
-          </span>
-        );
-      },
-    },
-    {
-      key: "status",
-      label: "Status",
-      render: (r: DisputeListItem) => {
-        const s = normalizeStatus(r.status);
-        return <span className={`badge ${STATUS_STYLES[s]}`}>{STATUS_LABELS[s]}</span>;
-      },
-    },
-    {
-      key: "actions",
-      label: "",
-      render: (r: DisputeListItem) => (
-        <Link
-          href={`/dashboard/disputes/${r.id}`}
-          className="text-xs font-semibold text-blue-600 hover:underline"
-        >
-          {r.resolved_at ? "View →" : "Review →"}
-        </Link>
-      ),
-    },
-  ];
-
   return (
     <FilterScope>
     <div className="space-y-6">
@@ -129,7 +38,7 @@ export default async function DisputesPage({ searchParams }: PageProps) {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <p className="text-xs text-gray-500">
           Connected as <span className="font-semibold text-gray-700">{admin.email}</span>
-          <span className="ml-2 badge bg-slate-100 text-slate-600">{admin.role}</span>
+          <span className="ml-2 text-gray-400">{admin.role.replace(/_/g, " ")}</span>
         </p>
         <form action={disconnectArbitration}>
           <button type="submit" className="text-xs text-gray-400 hover:text-red-600 hover:underline">
@@ -139,8 +48,8 @@ export default async function DisputesPage({ searchParams }: PageProps) {
       </div>
 
       {/* Filter tabs */}
-      <div className="flex gap-2 flex-wrap">
-        <FilterLink href="/dashboard/disputes" active={!active} className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-surface text-gray-600 border-gray-200" activeClassName="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-gray-900 text-on-action border-gray-900">
+      <div className={CHIP_ROW}>
+        <FilterLink href="/dashboard/disputes" active={!active} className={CHIP_OFF} activeClassName={CHIP_ON}>
           Active queue
         </FilterLink>
         {FILTERS.map((f) => (
@@ -148,8 +57,8 @@ export default async function DisputesPage({ searchParams }: PageProps) {
             key={f}
             href={`/dashboard/disputes?status=${f}`}
             active={active === f}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold border capitalize bg-surface text-gray-600 border-gray-200"
-            activeClassName="px-3 py-1.5 rounded-lg text-xs font-semibold border capitalize bg-gray-900 text-on-action border-gray-900"
+            className={`${CHIP_OFF} capitalize`}
+            activeClassName={`${CHIP_ON} capitalize`}
           >
             {f}
           </FilterLink>
@@ -157,11 +66,17 @@ export default async function DisputesPage({ searchParams }: PageProps) {
       </div>
 
       <FilterResults>
-        <p className="text-sm text-gray-500 mb-4">
-          {disputes.length} {active ? `'${active}'` : "active"} dispute{disputes.length === 1 ? "" : "s"}
-        </p>
-
-        <DataTable columns={columns} rows={disputes} emptyMessage="No disputes in this view." />
+        <Suspense>
+          <RecordList
+            items={disputes.map(disputeItem)}
+            views={[{ id: "overdue", label: "Overdue" }]}
+            allLabel={active ? `${active[0].toUpperCase()}${active.slice(1)}` : "Active queue"}
+            noun={["dispute", "disputes"]}
+            searchPlaceholder="Search job, reason, ID"
+            emptyTitle="No disputes in this view."
+            testId="disputes-list"
+          />
+        </Suspense>
       </FilterResults>
     </div>
     </FilterScope>

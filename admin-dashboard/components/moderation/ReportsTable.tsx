@@ -1,17 +1,39 @@
-import Link from "next/link";
+import { Suspense } from "react";
+import RecordList, { type RecordItem, type Tone } from "@/components/RecordList";
 import type { ReportListItem } from "@/lib/moderation-api";
-import { age, ageTone, fmtDateTime, RESOLUTION_LABELS } from "@/lib/moderation-labels";
-import { AccountStatusBadge, Avatar, CategoryLabel, SeverityBadge, StatusBadge, TargetTag } from "./Badges";
+import {
+  ACCOUNT_STATUS_LABELS,
+  age,
+  CATEGORY_LABELS,
+  fmtDateTime,
+  RESOLUTION_LABELS,
+  SEVERITY_LABELS,
+  STATUS_LABELS,
+  TARGET_LABELS,
+} from "@/lib/moderation-labels";
 
 const BASE = "/dashboard/trust-safety";
 
+const STATUS_TONES: Record<string, Tone> = {
+  new: "info",
+  under_review: "caution",
+  action_required: "critical",
+  resolved: "positive",
+  dismissed: "neutral",
+};
+
+const SEVERITY_TONES: Record<string, Tone> = { critical: "critical", high: "critical", medium: "caution", low: "neutral" };
+
 /**
- * The report list, shared by Reports and the Moderation Queue.
+ * The report list, shared by Reports, the Moderation Queue and a member's
+ * page, drawn as the dashboard's list (components/RecordList.tsx).
  *
  * Reading order is the triage order: how serious, what is alleged, about whom,
- * how long it has waited. The reported account's standing sits next to its
- * name, and "N people" counts DISTINCT reporters with an open report — the
- * number that separates a pattern from one unhappy person.
+ * how long it has waited. The row's face is the REPORTED account, with its
+ * standing next to the allegation, and "N people reporting" counts DISTINCT
+ * reporters with an open report: the number that separates a pattern from one
+ * unhappy person. Filters and pages are the server's, so the list does not
+ * search on its own.
  */
 export default function ReportsTable({
   items,
@@ -21,104 +43,49 @@ export default function ReportsTable({
   showClosedOutcome?: boolean;
 }) {
   const now = Date.now();
+  const rows: RecordItem[] = items.map((r) => {
+    const open = r.status !== "resolved" && r.status !== "dismissed";
+    const many = r.reported.open_reports_from_distinct_people ?? 0;
+    const href = `${BASE}/reports/${r.id}`;
+    const waitedH = (now - Date.parse(r.created_at)) / 3_600_000;
+    const standing = r.reported.account_status && r.reported.account_status !== "active" ? r.reported.account_status : null;
+    return {
+      id: r.id,
+      href,
+      person: { name: r.reported.name ?? "Unnamed account", photo: r.reported.avatar ?? null },
+      title: `${CATEGORY_LABELS[r.reason] ?? r.reason}: ${r.reported.name ?? "Unnamed account"}`,
+      marks: [
+        { label: SEVERITY_LABELS[r.severity] ?? r.severity, tone: SEVERITY_TONES[r.severity] ?? "neutral" },
+        ...(standing ? [{ label: ACCOUNT_STATUS_LABELS[standing] ?? standing, tone: "caution" as Tone }] : []),
+        ...(many > 1 ? [{ label: `${many} people reporting`, tone: "critical" as Tone, title: "Distinct people with an open report about this account" }] : []),
+      ],
+      lines: [
+        [`${TARGET_LABELS[r.target_type] ?? r.target_type}: ${r.target_label}`, r.evidence_count > 0 ? `${r.evidence_count} ${r.evidence_count === 1 ? "attachment" : "attachments"}` : null],
+        [r.details ? `“${r.details}”` : null],
+        [`${r.reference}`, `Reported by ${r.reporter.name ?? "an unnamed account"}`, r.source === "api" ? "in the app" : "from an older app version"],
+      ],
+      aside: open ? `Waiting ${age(r.created_at, now)}` : fmtDateTime(r.created_at),
+      asideMuted: !open || waitedH < 24,
+      status: { label: STATUS_LABELS[r.status] ?? r.status, tone: STATUS_TONES[r.status] ?? "neutral" },
+      asideSub: open
+        ? r.assigned_admin
+          ? `With ${r.assigned_admin.name || r.assigned_admin.email}`
+          : waitedH >= 72
+            ? "Unassigned, over three days"
+            : "Unassigned"
+        : showClosedOutcome && r.resolution
+          ? RESOLUTION_LABELS[r.resolution] ?? r.resolution
+          : null,
+      actions: [
+        { label: open ? "Review report" : "Open report", href },
+        { label: "Open the reported account", href: `${BASE}/users/${encodeURIComponent(r.reported_user_id)}` },
+        { label: "Copy reference", copy: r.reference, what: "Reference" },
+      ],
+    };
+  });
   return (
-    <div className="card overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm min-w-[860px]">
-          <thead>
-            <tr className="border-b border-gray-100 bg-gray-50/80">
-              {["Report", "Severity", "Allegation", "Reported account", "Reporter", "Status", ""].map((h) => (
-                <th key={h} className="px-4 py-3 text-left text-[11px] font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-50">
-            {items.map((r) => {
-              const open = r.status !== "resolved" && r.status !== "dismissed";
-              const many = r.reported.open_reports_from_distinct_people ?? 0;
-              return (
-                <tr key={r.id} className="hover:bg-gray-50/60 transition-colors align-top">
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <Link href={`${BASE}/reports/${r.id}`} className="font-mono text-[12.5px] font-semibold text-info-700 hover:underline">
-                      {r.reference}
-                    </Link>
-                    <p
-                      className={`text-[11.5px] mt-0.5 tabular-nums ${open ? ageTone(r.created_at, now) : "text-gray-400"}`}
-                      title={fmtDateTime(r.created_at)}
-                    >
-                      {open ? `waiting ${age(r.created_at, now)}` : fmtDateTime(r.created_at)}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <SeverityBadge severity={r.severity} />
-                  </td>
-                  <td className="px-4 py-3 max-w-[280px]">
-                    <div className="flex items-center gap-2">
-                      <CategoryLabel category={r.reason} />
-                      <TargetTag type={r.target_type} />
-                    </div>
-                    <p className="text-[12px] text-gray-500 mt-0.5 truncate" title={r.target_label}>
-                      {r.target_label}
-                    </p>
-                    {r.details && (
-                      <p className="text-[12px] text-gray-400 mt-0.5 line-clamp-1 italic" title={r.details}>
-                        &ldquo;{r.details}&rdquo;
-                      </p>
-                    )}
-                    {r.evidence_count > 0 && (
-                      <p className="text-[11px] text-gray-400 mt-0.5">
-                        {r.evidence_count} attachment{r.evidence_count === 1 ? "" : "s"}
-                      </p>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Link href={`${BASE}/users/${encodeURIComponent(r.reported_user_id)}`} className="flex items-center gap-2.5 group">
-                      <Avatar name={r.reported.name} src={r.reported.avatar} size={28} />
-                      <span className="min-w-0">
-                        <span className="block text-[13px] font-medium text-gray-800 group-hover:underline truncate max-w-[160px]">
-                          {r.reported.name ?? "Unnamed account"}
-                        </span>
-                        <span className="flex items-center gap-1.5 mt-0.5">
-                          {r.reported.account_status && r.reported.account_status !== "active" && (
-                            <AccountStatusBadge status={r.reported.account_status} />
-                          )}
-                          {many > 1 && (
-                            <span className="text-[11px] font-semibold text-critical-700" title="Distinct people with an open report about this account">
-                              {many} people reporting
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <span className="text-[12.5px] text-gray-600 truncate max-w-[130px] block">{r.reporter.name ?? "Unnamed account"}</span>
-                    <span className="text-[11px] text-gray-400">{r.source === "api" ? "In-app report" : "Older app version"}</span>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <StatusBadge status={r.status} />
-                    {open ? (
-                      <p className="text-[11.5px] text-gray-400 mt-1">
-                        {r.assigned_admin ? r.assigned_admin.name || r.assigned_admin.email : "Unassigned"}
-                      </p>
-                    ) : (
-                      showClosedOutcome &&
-                      r.resolution && <p className="text-[11.5px] text-gray-400 mt-1">{RESOLUTION_LABELS[r.resolution] ?? r.resolution}</p>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right">
-                    <Link href={`${BASE}/reports/${r.id}`} className="text-[12.5px] font-semibold text-info-700 hover:underline">
-                      {open ? "Review →" : "View →"}
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <Suspense>
+      <RecordList items={rows} searchable={false} noun={["report", "reports"]} emptyTitle="No reports." testId="reports-list" />
+    </Suspense>
   );
 }

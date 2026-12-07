@@ -1,6 +1,7 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { createServiceClient } from "@/lib/supabase-server";
-import DataTable from "@/components/DataTable";
+import RecordList from "@/components/RecordList";
+import { postItem } from "@/lib/post-items";
 import ReclassifyListing from "@/components/marketplace/ReclassifyListing";
 import { LISTING_TYPE_WORDS, isListingType, reclassifyBlockedReason } from "@/lib/listing-type";
 import { suggestPostType, type IntentSuggestion } from "@/lib/post-intent";
@@ -20,22 +21,20 @@ type PostRow = {
   status: string | null;
   archived_at: string | null;
   archived_by: string | null;
+  author_user_id: string | null;
   selected_provider_id: string | null;
   created_at: string;
-  users: { name: string | null; email: string | null } | null;
+  users: { name: string | null; email: string | null; phone_number: string | null; avatar_url: string | null; profile_image: string | null } | null;
 };
 
 type Row = PostRow & { suggestion: IntentSuggestion; applications: number; blocked: string | null };
 
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-KE", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 async function getRows(): Promise<{ rows: Row[]; error: string | null }> {
   const db = createServiceClient();
   const { data, error } = await db
     .from("posts")
-    .select("id, title, description, category, location, type, status, archived_at, archived_by, selected_provider_id, created_at, users(name, email)")
+    .select("id, title, description, category, location, type, status, archived_at, archived_by, author_user_id, selected_provider_id, created_at, users(name, email, phone_number, avatar_url, profile_image)")
     .in("type", ["request", "offer"])
     .is("archived_at", null)
     .order("created_at", { ascending: false })
@@ -78,79 +77,6 @@ export default async function TypeCheckPage() {
   const { rows, error } = await getRows();
   const changeable = rows.filter((r) => !r.blocked).length;
 
-  const columns = [
-    {
-      key: "title",
-      label: "Listing",
-      render: (r: Row) => (
-        <div className="max-w-xs">
-          <Link href={`/dashboard/marketplace/requests/${r.id}`} className="font-medium text-gray-900 truncate block hover:underline">
-            {r.title}
-          </Link>
-          <p className="text-xs text-gray-400 truncate">{[r.category, r.location].filter(Boolean).join(" · ")}</p>
-          <p className="text-xs text-gray-400 truncate">
-            {[r.users?.name || r.users?.email, fmtDate(r.created_at)].filter(Boolean).join(" · ")}
-          </p>
-          {r.description && (
-            <p className="text-xs text-gray-500 truncate" title={r.description}>
-              {r.description}
-            </p>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: "posted_as",
-      label: "Posted as",
-      render: (r: Row) => {
-        const k = kind(r.type);
-        return (
-          <div>
-            <p className="text-gray-800">{k?.name ?? r.type}</p>
-            {k && <p className="text-xs text-gray-400">Shows as {k.feed}</p>}
-          </div>
-        );
-      },
-    },
-    {
-      key: "reads_as",
-      label: "Reads as",
-      render: (r: Row) => {
-        const k = kind(r.suggestion.type);
-        return (
-          <div data-testid="reads-as">
-            <p className="font-medium text-gray-900">{k?.name ?? r.suggestion.type}</p>
-            <p className="text-xs text-gray-500 max-w-[14rem] truncate" title={r.suggestion.evidence.join(", ")}>
-              {r.suggestion.evidence.map((e) => `“${e}”`).join(", ")}
-            </p>
-            {!r.suggestion.strong && (
-              <p className="text-xs text-caution-700">Weak: words both kinds use. Check the listing first.</p>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      key: "action",
-      label: "",
-      render: (r: Row) => (
-        // Keyed by listing: the table keys its rows by position, so without
-        // this a changed listing's "Changed: ..." note would stay behind on
-        // the row that moves up into its place.
-        <div className="w-44 whitespace-normal">
-          <ReclassifyListing
-            key={r.id}
-            postId={r.id}
-            currentType={r.type}
-            suggestedType={r.suggestion.type}
-            applications={r.applications}
-            blockedReason={r.blocked}
-          />
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -166,7 +92,52 @@ export default async function TypeCheckPage() {
       {error ? (
         <p className="text-[13px] text-critical-700">Couldn&apos;t load the listings ({error}). Reload to try again.</p>
       ) : (
-        <DataTable columns={columns} rows={rows} emptyMessage="No live listing reads as the other kind." />
+        <Suspense>
+          <RecordList
+            items={rows.map((r) => {
+              const posted = kind(r.type);
+              const reads = kind(r.suggestion.type);
+              return postItem(r, {
+                author: r.users,
+                authorLabel: "author",
+                status: null,
+                marks: [
+                  { label: `Reads as ${reads?.name.toLowerCase() ?? r.suggestion.type}`, tone: r.suggestion.strong ? "caution" : "neutral" },
+                  ...(r.suggestion.strong ? [] : [{ label: "Weak: words both kinds use", tone: "neutral" as const, title: "Check the listing first." }]),
+                ],
+                details: [
+                  `Posted as ${posted?.name.toLowerCase() ?? r.type}${posted ? `, shows as ${posted.feed}` : ""}`,
+                  r.suggestion.evidence.map((e) => `“${e}”`).join(", "),
+                ],
+                extraLines: r.description ? [[r.description]] : [],
+                tags: [r.blocked ? "blocked" : "changeable", ...(r.suggestion.strong ? ["strong"] : [])],
+              });
+            }).map((item, i) => ({
+              ...item,
+              extra: (
+                <div className="max-w-sm">
+                  <ReclassifyListing
+                    key={rows[i].id}
+                    postId={rows[i].id}
+                    currentType={rows[i].type}
+                    suggestedType={rows[i].suggestion.type}
+                    applications={rows[i].applications}
+                    blockedReason={rows[i].blocked}
+                  />
+                </div>
+              ),
+            }))}
+            views={[
+              { id: "changeable", label: "Can be changed" },
+              { id: "strong", label: "Strong" },
+              { id: "blocked", label: "Blocked" },
+            ]}
+            noun={["listing", "listings"]}
+            searchPlaceholder="Search title, author, words"
+            emptyTitle="No live listing reads as the other kind."
+            testId="type-check-list"
+          />
+        </Suspense>
       )}
     </div>
   );

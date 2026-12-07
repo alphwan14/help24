@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createServiceClient } from "@/lib/supabase-server";
 import { fmtDate, fmtDateTime } from "@/lib/moderation-labels";
+import { CHIP_OFF, CHIP_ON } from "@/lib/chips";
 
 export const dynamic = "force-dynamic";
 
@@ -53,15 +54,13 @@ export default async function ProviderCardsPage({ searchParams }: PageProps) {
           count opens, not people.
           {s?.first_event_at ? ` Collecting since ${fmtDate(s.first_event_at)}.` : ""}
         </p>
-        <nav aria-label="Time window" className="flex gap-2">
+        <nav aria-label="Time window" className="flex gap-1">
           {WINDOWS.map((d) => (
             <Link
               key={d}
               href={d === 30 ? PATH : `${PATH}?days=${d}`}
               aria-current={d === days ? "page" : undefined}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                d === days ? "bg-gray-900 text-on-action border-gray-900" : "bg-surface text-gray-600 border-gray-200 hover:bg-gray-50"
-              }`}
+              className={d === days ? CHIP_ON : CHIP_OFF}
             >
               {d} days
             </Link>

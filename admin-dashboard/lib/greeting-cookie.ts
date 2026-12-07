@@ -49,14 +49,15 @@ export async function forgetGreetingName(): Promise<void> {
  */
 export const ADMIN_PHOTO_COOKIE = "h24_admin_photo";
 
+/** Stored when the photo was looked up and there is none, so the identity
+ *  route does not look again on every call. */
+const NO_PHOTO = "none";
+
 export async function rememberAdminPhoto(url: string | null | undefined): Promise<void> {
   const store = await cookies();
   const v = (url ?? "").trim();
-  if (!/^https:\/\/\S+$/.test(v) || v.length > 1500) {
-    store.delete(ADMIN_PHOTO_COOKIE);
-    return;
-  }
-  store.set(ADMIN_PHOTO_COOKIE, v, {
+  const known = /^https:\/\/\S+$/.test(v) && v.length <= 1500;
+  store.set(ADMIN_PHOTO_COOKIE, known ? v : NO_PHOTO, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
@@ -65,9 +66,15 @@ export async function rememberAdminPhoto(url: string | null | undefined): Promis
   });
 }
 
-export async function adminPhoto(): Promise<string | null> {
+/**
+ * The photo kept for this session: a link, null when there is none, or
+ * undefined when it was never looked up (a session from before photos were
+ * kept, or a cookie that expired before the session did).
+ */
+export async function adminPhoto(): Promise<string | null | undefined> {
   const v = (await cookies()).get(ADMIN_PHOTO_COOKIE)?.value?.trim();
-  return v && /^https:\/\//.test(v) ? v : null;
+  if (!v) return undefined;
+  return /^https:\/\//.test(v) ? v : null;
 }
 
 /** For the Overview layout's server render. Null when not known yet. */

@@ -76,6 +76,8 @@ export interface Person {
   name: string | null;
   email: string | null;
   phone: string | null;
+  /** Their Help24 profile photo, or null. */
+  photo: string | null;
   /** The later of last sign-in and last seen. */
   lastActive: string | null;
   accountStatus: AccountStatus;
@@ -89,7 +91,7 @@ export async function loadPeople(userIds: Array<string | null | undefined>): Pro
   if (ids.length === 0) return new Map();
   const db = createServiceClient();
   const [users, states, reports, reps] = await Promise.all([
-    db.from("users").select("id, name, email, phone_number, phone, last_login, last_seen").in("id", ids),
+    db.from("users").select("id, name, email, phone_number, phone, avatar_url, profile_image, last_login, last_seen").in("id", ids),
     db.from("moderation_account_state").select("user_id, account_status").in("user_id", ids),
     db.from("user_reports").select("reported_user_id").in("reported_user_id", ids).in("status", OPEN_REPORT).limit(5000),
     db
@@ -107,7 +109,17 @@ export async function loadPeople(userIds: Array<string | null | undefined>): Pro
   }
   const repOf = new Map(must<ProviderRep[]>(reps, "reputation").map((r) => [r.provider_id, r]));
 
-  type UserRow = { id: string; name: string | null; email: string | null; phone_number: string | null; phone: string | null; last_login: string | null; last_seen: string | null };
+  type UserRow = {
+    id: string;
+    name: string | null;
+    email: string | null;
+    phone_number: string | null;
+    phone: string | null;
+    avatar_url: string | null;
+    profile_image: string | null;
+    last_login: string | null;
+    last_seen: string | null;
+  };
   const people = new Map<string, Person>();
   for (const u of must<UserRow[]>(users, "users")) {
     const seen = [u.last_login, u.last_seen].filter((x): x is string => !!x).sort();
@@ -116,6 +128,7 @@ export async function loadPeople(userIds: Array<string | null | undefined>): Pro
       name: u.name?.trim() || null,
       email: u.email,
       phone: u.phone_number?.trim() || u.phone?.trim() || null,
+      photo: u.avatar_url || u.profile_image || null,
       lastActive: seen.length ? seen[seen.length - 1] : null,
       accountStatus: statusOf.get(u.id) ?? "active",
       openReports: reportsOf.get(u.id) ?? 0,

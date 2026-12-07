@@ -36,7 +36,7 @@ test("context items: summed, pluralised, zeros hidden, reviewed ignored, most pr
   ]);
   assert.deepEqual(items.map((i) => [i.text, i.href]), [
     ["1 dispute needs review", "/dashboard/disputes"],
-    ["5 requests awaiting providers", "/dashboard/marketplace/requests?status=open"],
+    ["5 requests awaiting providers", "/dashboard/marketplace/requests?view=needs"],
   ]);
   assert.equal(attentionItems([alert("dispute_escalated", 2)])[0].text, "2 disputes need review");
 });

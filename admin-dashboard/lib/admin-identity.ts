@@ -29,6 +29,9 @@ export type AdminIdentity = {
   /** auth.users.id — the credential that was presented. */
   authSubject: string;
   role: string;
+  /** Their Help24 profile photo (https only), or null. Read in the same
+   *  round trip as the role, for the account card. */
+  photo: string | null;
 };
 
 /** `user_auth_identities` is RLS default-deny with the grants revoked, so the
@@ -90,7 +93,7 @@ async function lookup(authSubject: string): Promise<AdminIdentity | "unlinked" |
   // in series after the session check. Same answers, same refusals.
   const { data: identity, error: identityError } = await db
     .from("user_auth_identities")
-    .select("help24_user_id, users(role)")
+    .select("help24_user_id, users(role, avatar_url, profile_image)")
     .eq("provider", "supabase")
     .eq("subject", authSubject)
     .maybeSingle();
@@ -112,7 +115,10 @@ async function lookup(authSubject: string): Promise<AdminIdentity | "unlinked" |
   const help24UserId = identity.help24_user_id as string;
   // A to-one embed; normalise in case the client types it as an array.
   const embedded = (identity as { users?: unknown }).users;
-  const person = (Array.isArray(embedded) ? embedded[0] : embedded) as { role?: string | null } | null | undefined;
+  const person = (Array.isArray(embedded) ? embedded[0] : embedded) as
+    | { role?: string | null; avatar_url?: unknown; profile_image?: unknown }
+    | null
+    | undefined;
 
   if (!person) {
     console.error(`[Admin Check] identity ${help24UserId} has no users row — denying.`);
@@ -123,7 +129,13 @@ async function lookup(authSubject: string): Promise<AdminIdentity | "unlinked" |
     help24UserId,
     authSubject,
     role: (person.role as string) ?? "user",
+    photo: httpsUrl(person.avatar_url) ?? httpsUrl(person.profile_image),
   };
+}
+
+/** [v] when it is an https link, else null. */
+export function httpsUrl(v: unknown): string | null {
+  return typeof v === "string" && /^https:\/\/\S+$/.test(v.trim()) ? v.trim() : null;
 }
 
 /** Convenience wrapper for the common "is this session an admin?" question. */

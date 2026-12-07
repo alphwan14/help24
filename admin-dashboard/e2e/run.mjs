@@ -202,7 +202,7 @@ try {
   const gateMark = fake.log.length;
   await signIn(ALICE, ALICE_PW1);
   await waitFor(`location.pathname.startsWith('/dashboard')`, "admin lands in dashboard");
-  // The admin gate resolves link AND role in ONE query (users(role) embed); a
+  // The admin gate resolves link AND role in ONE query (users(role, …) embed); a
   // separate users lookup means a round trip crept back onto every request.
   check("sign-in lands on the overview in one navigation, not via /dashboard",
     await evaluate(`location.pathname`) === "/dashboard/overview", await evaluate(`location.pathname`));
@@ -211,7 +211,7 @@ try {
   // figures too, which is not the gate.
   const roleLookups = gateCalls.filter((l) => l.path === "/rest/v1/users" && l.select.trim() === "role");
   check("admin gate: identity + role in one round trip, no separate users lookup",
-    gateCalls.some((l) => l.path === "/rest/v1/user_auth_identities" && l.select.includes("users(role)")) && roleLookups.length === 0,
+    gateCalls.some((l) => l.path === "/rest/v1/user_auth_identities" && /users\(role[,)]/.test(l.select)) && roleLookups.length === 0,
     `${roleLookups.length} separate role lookups`);
   // The sign-in page reaches the dashboard by a client-side navigation too; Sign
   // out must work from there without a page load in between.
@@ -727,7 +727,7 @@ try {
     await goto(`${APP}/dashboard/payments`);
     await waitFor(`!!document.querySelector('a[href="${PAGE}"]')`, "payments list");
     check("Payments list: a row opens its payment, says who paid and the status in words",
-      await evaluate(`${bodyHas("dave Kamau")} && ${bodyHas("Held by Help24")} && !document.querySelector("tbody").innerText.includes("payout_pending")`));
+      await evaluate(`${bodyHas("dave Kamau")} && ${bodyHas("Held by Help24")} && !document.querySelector('[data-testid="payments-list"]').innerText.includes("payout_pending")`));
     await click(`a[href="${PAGE}"]`);
     await waitFor(`${pathIs(PAGE)} && ${bodyHas("What happened")}`, "payment page", 30000);
     await waitFor(`!document.body.innerText.includes('Opening the console')`, "console ready", 30000).catch(() => {});
@@ -1133,8 +1133,8 @@ try {
     check("a paused agent can no longer sign in", true);
     await goto(`${APP}/dashboard/partners`);
     await waitFor(`!!document.querySelector('[data-testid="admin-partners"]')`, "admin partners after pause");
-    check("a paused agent leaves the Agents table and its count, and waits under a closed Paused agents line",
-      await evaluate(`!document.querySelector('section[aria-label="Agents"]').innerText.includes("Wanjiru Agent")
+    check("a paused agent leaves the Agents list and its count, and waits under a closed Paused agents line",
+      await evaluate(`!(document.querySelector('[data-testid="agents-list"]')?.innerText ?? "").includes("Wanjiru Agent")
         && !!document.querySelector('[data-testid="paused-agents"]:not([open])')
         && document.querySelector('[data-testid="paused-agents"]').textContent.includes("Wanjiru Agent")
         && document.querySelector('[data-testid="admin-partners"] p').textContent.startsWith("0 agents")`));
@@ -1276,44 +1276,44 @@ try {
       listing(GONE, { title: "I am a fundi, call me", archived_at: new Date().toISOString(), archived_by: "author" }),
       listing(HIRED, { title: "We offer painting", status: "assigned", selected_provider_id: fake.idOf(CAROL) }),
     ]);
-    const enabledChange = `[...document.querySelectorAll("table button")].filter((b) => b.textContent.trim() === "Change type" && !b.disabled)`;
+    const enabledChange = `[...document.querySelectorAll('[data-testid="type-check-list"] button')].filter((b) => b.textContent.trim() === "Change type" && !b.disabled)`;
     await goto(`${APP}/dashboard/marketplace/type-check`);
-    await waitFor(`${bodyHas("Edger here anyone in need of plumber")} && !!document.querySelector("table")`, "wrong type list", 30000);
+    await waitFor(`${bodyHas("Edger here anyone in need of plumber")} && !!document.querySelector('[data-testid="type-check-list"]')`, "wrong type list", 30000);
     await waitFor(`!document.body.innerText.includes('Opening the console')`, "console ready", 30000).catch(() => {});
     check("wrong type: in the marketplace tabs", await evaluate(`[...document.querySelectorAll("a")].some((a) => a.textContent.trim() === "Wrong type" && a.getAttribute("href") === "/dashboard/marketplace/type-check")`));
     check("wrong type: lists the live listings whose words say the other kind, and only those", await evaluate(`(() => {
-      const t = document.querySelector("table").innerText;
+      const t = document.querySelector('[data-testid="type-check-list"]').innerText;
       return t.includes("Edger here anyone in need of plumber") && t.includes("Looking for a plumber in Westlands") && t.includes("We offer painting")
         && !t.includes("Kitchen sink leaking") && !t.includes("I am a fundi, call me") && !t.includes("Fundi wa fridge");
-    })()`), await evaluate(`document.querySelector("table").innerText.slice(0, 600)`));
+    })()`), await evaluate(`document.querySelector('[data-testid="type-check-list"]').innerText.slice(0, 600)`));
     check("wrong type: says what each reads as, and the words that say so", await evaluate(`(() => {
-      const cells = [...document.querySelectorAll('[data-testid="reads-as"]')].map((c) => c.innerText);
-      return cells.some((c) => c.includes("Offer") && c.includes("“anyone in need of”")) && cells.some((c) => c.includes("Request") && c.includes("“looking for”"));
+      const cells = [...document.querySelectorAll('[data-testid="type-check-list-rows"] > li')].map((c) => c.innerText);
+      return cells.some((c) => c.includes("Reads as offer") && c.includes("“anyone in need of”")) && cells.some((c) => c.includes("Reads as request") && c.includes("“looking for”"));
     })()`));
     check("wrong type: a listing with a provider is shown, but its type stays",
       await evaluate(`${bodyHas("It already has a provider, so its type stays.")} && ${enabledChange}.length === 3`));
     check("wrong type: hints only are marked weak and come after the clear ones", await evaluate(`(() => {
-      const rows = [...document.querySelectorAll("table tbody tr")].map((r) => r.innerText);
+      const rows = [...document.querySelectorAll('[data-testid="type-check-list-rows"] > li')].map((r) => r.innerText);
       const hint = rows.findIndex((t) => t.includes("Fundi wa stima, niko na experience"));
       const clear = rows.findIndex((t) => t.includes("Looking for a plumber in Westlands"));
       return hint > clear && clear >= 0 && rows[hint].includes("Weak: words both kinds use") && !rows[clear].includes("Weak");
-    })()`), await evaluate(`[...document.querySelectorAll("table tbody tr")].map((r) => r.innerText.split("\\n")[0]).join(" | ")`));
+    })()`), await evaluate(`[...document.querySelectorAll('[data-testid="type-check-list-rows"] > li')].map((r) => r.innerText.split("\\n")[0]).join(" | ")`));
 
-    await evaluate(`[...document.querySelectorAll("table tbody tr")].find((r) => r.innerText.includes("Edger here anyone in need of plumber")).querySelector("button").click()`);
+    await evaluate(`[...document.querySelectorAll('[data-testid="type-check-list-rows"] > li')].find((r) => r.innerText.includes("Edger here anyone in need of plumber")).querySelector("button").click()`);
     await waitFor(`!!document.querySelector('[role="dialog"]')`, "reclassify dialog from the list");
     check("wrong type: the dialog starts on the kind the words say",
       await evaluate(`document.querySelector('[role="dialog"] input[name="listing-type"]:checked')?.value === "offer"`));
     await fill('[role="dialog"] textarea', "Says anyone in need of plumber: an offer");
     await waitFor(`!${saveButton("Change to offer")}.disabled`, "save enabled from the list");
     await clickText("Change to offer");
-    await waitFor(`!document.querySelector('[role="dialog"]') && !document.querySelector("table").innerText.includes("Edger here anyone in need of plumber")`, "left the list", 15000);
+    await waitFor(`!document.querySelector('[role="dialog"]') && !document.querySelector('[data-testid="type-check-list"]').innerText.includes("Edger here anyone in need of plumber")`, "left the list", 15000);
     const fromList = fake.reclassifications.at(-1);
     check("wrong type: reclassified from the list, and it leaves the list",
       fromList?.body.p_post_id === MISLABELLED && fromList.body.p_type === "offer" &&
-        (await evaluate(`document.querySelector("table").innerText.includes("Looking for a plumber in Westlands")`)),
+        (await evaluate(`document.querySelector('[data-testid="type-check-list"]').innerText.includes("Looking for a plumber in Westlands")`)),
       JSON.stringify(fromList));
     check("wrong type: its note leaves with it, not onto the row below",
-      await evaluate(`!document.querySelector("table").innerText.includes("Changed:")`));
+      await evaluate(`!document.querySelector('[data-testid="type-check-list"]').innerText.includes("Changed:")`));
     await shot("26-wrong-type-list.png", true);
   }
 
