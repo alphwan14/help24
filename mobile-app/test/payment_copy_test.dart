@@ -140,4 +140,19 @@ void main() {
       expect(body, isNot(contains('once the job is complete')));
     });
   });
+
+  group('the card only appears while its promise is still ahead', () {
+    // Owner report, S20+, 2026-12-07: a finished job said "your money is held
+    // safely until you approve the completed work" above "Hire <name> again".
+    test('open and assigned requests explain how payment will work', () {
+      expect(PaymentCopy.protectionApplies('open'), isTrue);
+      expect(PaymentCopy.protectionApplies('assigned'), isTrue);
+    });
+
+    test('a finished, disputed or cancelled job does not', () {
+      expect(PaymentCopy.protectionApplies('completed'), isFalse);
+      expect(PaymentCopy.protectionApplies('disputed'), isFalse);
+      expect(PaymentCopy.protectionApplies('cancelled'), isFalse);
+    });
+  });
 }

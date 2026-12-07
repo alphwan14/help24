@@ -36,6 +36,16 @@ class PaymentCopy {
   static String protectionTitle({required bool isAuthor}) =>
       isAuthor ? 'Pay securely through Help24' : 'You get paid securely';
 
+  /// Whether the card belongs on a request in [status] at all. It promises
+  /// what WILL happen to the money ("held safely until you approve", "you get
+  /// paid securely"), which is true only before the job ends: on an open or
+  /// assigned request. On a finished job it told the customer, beside "Hire
+  /// <name> again", that their money was held until they approve work they
+  /// had already approved (owner report from the S20+, 2026-12-07). A
+  /// disputed or cancelled job has its own state elsewhere on the screen.
+  static bool protectionApplies(String status) =>
+      status == 'open' || status == 'assigned';
+
   static String protectionBody({required bool isAuthor}) => isAuthor
       ? 'Pay through Help24 with M-Pesa and your money is held safely until '
           'you approve the completed work. The provider is paid only after '
