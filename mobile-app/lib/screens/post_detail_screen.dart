@@ -101,7 +101,13 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   bool _appliedChecked = false;
   bool _appliedResolved = false;
 
+  /// Seeded from JobsService's known statuses (My posts warms them), so the
+  /// status card and the bottom bar are right on the first frame.
+  /// [_jobStatusKnown] is false only until the server has answered once; the
+  /// selected provider's bar holds its space meanwhile instead of offering
+  /// "Mark Job Done" that may turn into something else.
   JobCompletionStatus? _jobStatus;
+  bool _jobStatusKnown = false;
   bool _jobStatusChecked = false;
 
   /// Bumped after returning from PaymentScreen so the payment button re-runs
@@ -134,6 +140,13 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   void initState() {
     super.initState();
     _selectedProviderId = post.selectedProviderUserId;
+    // A closed Hire again request says so in its own marker: the bar is
+    // right on the first frame; the server's answer still follows.
+    _hireState = hireAgainStateFromAttributes(post.attributes);
+    if (JobsService.hasKnownJobStatus(post.id)) {
+      _jobStatus = JobsService.knownJobStatus(post.id);
+      _jobStatusKnown = true;
+    }
   }
 
   // One-shot checks mirror the old sheet: they run from build the first time
@@ -324,7 +337,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
   void _refreshJobStatus() {
     JobsService.getJobStatus(post.id).then((s) {
-      if (s != null && mounted) setState(() => _jobStatus = s);
+      if (!mounted) return;
+      setState(() {
+        if (s != null) _jobStatus = s;
+        _jobStatusKnown = true;
+      });
     });
   }
 
@@ -860,6 +877,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
           },
         ),
       );
+    } else if (isSelectedProvider && !_jobStatusKnown) {
+      // Not known yet whether they already marked it done: hold the space.
+      content = const SizedBox(height: 52);
     } else if (isSelectedProvider && _jobStatus == null) {
       content = SizedBox(
         width: double.infinity,
@@ -2443,26 +2463,26 @@ class _SecureServiceButtonState extends State<_SecureServiceButton> {
     super.initState();
     if (widget.knownSecured) {
       _btnState = _SecureButtonState.paid;
-    } else {
-      _checkPaymentStatus();
+      return;
     }
+    // The last answer (My posts warms it), so the button is right on the
+    // first frame; asked again below in case it changed (a payment just made).
+    final known = MpesaService.knownSecured(widget.post.id);
+    if (known != null) {
+      _btnState = known ? _SecureButtonState.paid : _SecureButtonState.ready;
+    }
+    _checkPaymentStatus();
   }
 
   // A transaction in any post-payment state means the service is already secured;
   // "Secure Service" must never reappear once payment has been made (Issue 5).
-  static const _securedStatuses = {'paid', 'payout_pending', 'released', 'disputed', 'refunded'};
-
+  // The set lives in MpesaService.securedStatuses.
   Future<void> _checkPaymentStatus() async {
-    try {
-      final status = await MpesaService.pollPaymentStatus(widget.post.id);
-      if (!mounted) return;
-      final secured = _securedStatuses.contains(status.status);
-      setState(() =>
-          _btnState = secured ? _SecureButtonState.paid : _SecureButtonState.ready);
-    } catch (_) {
-      // 404 = no transaction yet, show the button.
-      if (mounted) setState(() => _btnState = _SecureButtonState.ready);
-    }
+    // 404 (no transaction yet) and failures answer false: show the button.
+    final secured = await MpesaService.checkSecured(widget.post.id);
+    if (!mounted) return;
+    final next = secured ? _SecureButtonState.paid : _SecureButtonState.ready;
+    if (next != _btnState) setState(() => _btnState = next);
   }
 
   Future<void> _handleTap() async {
@@ -2568,18 +2588,10 @@ class _SecureServiceButtonState extends State<_SecureServiceButton> {
 
   @override
   Widget build(BuildContext context) {
+    // Not known yet (first open of this job on this phone): hold the space,
+    // never a spinner that turns into one of two different buttons.
     if (_btnState == _SecureButtonState.loading) {
-      return const SizedBox(
-        height: 52,
-        child: Center(
-          child: SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-                strokeWidth: 2, color: AppTheme.successGreen),
-          ),
-        ),
-      );
+      return const SizedBox(height: 52);
     }
 
     if (_btnState == _SecureButtonState.paid) {

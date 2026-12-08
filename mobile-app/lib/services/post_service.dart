@@ -414,7 +414,21 @@ class PostService {
           .maybeSingle();
 
       if (response == null) return null;
-      return PostModel.fromJson(response);
+      final post = PostModel.fromJson(response);
+      // A post opened by id (a notification, a chat's "View") had nobody warm
+      // its author's record, so the job page drew a grey bar where the trust
+      // line goes and swapped in the text a moment later. Every list surface
+      // warms its authors before it draws; this is the same, for one post,
+      // and only when there is nothing to show yet.
+      final author = post.authorUserId;
+      if (author.isNotEmpty && !ReputationService.peek(author).hasValue) {
+        try {
+          await _warmReputations([author]);
+        } catch (_) {
+          // The page opens anyway; its trust line then says what it can.
+        }
+      }
+      return post;
     } catch (e) {
       throw PostServiceException('Failed to get post: $e');
     }

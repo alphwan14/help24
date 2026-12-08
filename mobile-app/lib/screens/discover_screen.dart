@@ -54,9 +54,13 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   int _slotsRequestSeq = 0;
   Timer? _slotsDebounce;
 
-  /// Slots that arrived while the reader was mid-scroll, waiting for a moment
-  /// when applying them costs nothing. See [_applySlots].
+  /// Slots that arrived while a feed was already on screen, waiting for the
+  /// next feed install to join it (they ride its crossfade instead of pushing
+  /// cards down). See [_applySlots].
   SlotsResult? _heldSlots;
+
+  /// The feed generation [_slots] was last composed into.
+  int _slotsFeedGeneration = -1;
 
   /// Mirrors what was last reported to the provider, so scroll notifications
   /// that change nothing do no work at all.
@@ -119,8 +123,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     if (engaged == _engaged) return;
     _engaged = engaged;
     context.read<AppProvider>().setFeedEngaged(engaged);
-    final held = _heldSlots;
-    if (!engaged && held != null) _applySlots(held);
   }
 
   /// Ask for the next page while the reader is still a few cards from the end.
@@ -210,14 +212,36 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   /// this resolves before anyone sees the list. This gate covers the rest: a
   /// slot response that arrives while somebody is reading waits until they come
   /// back to the top, which [_reportEngagement] notices.
+  ///
+  /// THE RULE NOW: slots join the feed only when nothing is on screen (the
+  /// splash, a skeleton, an empty or offline view) or at the moment a new
+  /// feed is INSTALLED, inside the same crossfade ([_takeHeldSlotsAt]). A
+  /// slot answer that lands after the feed is showing waits for the next
+  /// install, even at the top of the list: inserting it there pushed every
+  /// card below it down in front of the reader (owner rule, 2026-12-07).
   void _applySlots(SlotsResult result) {
-    if (_engaged && !LaunchSequence.isHoldingSplash) {
+    final feedShowing =
+        context.read<AppProvider>().feedPresentation == FeedPresentation.content;
+    if (feedShowing && !LaunchSequence.isHoldingSplash) {
       _heldSlots = result;
       return;
     }
     _heldSlots = null;
     PromotionTracker.instance.reset(); // new feed session → fresh impressions
     setState(() => _slots = result);
+  }
+
+  /// Called while building a feed: when [generation] is a newly installed
+  /// feed, any held slots join it now, in the frame the new feed first
+  /// appears. Plain field writes (this runs inside build).
+  void _takeHeldSlotsAt(int generation) {
+    if (generation == _slotsFeedGeneration) return;
+    _slotsFeedGeneration = generation;
+    final held = _heldSlots;
+    if (held == null) return;
+    _heldSlots = null;
+    PromotionTracker.instance.reset();
+    _slots = held;
   }
 
   /// Debounced slot refetch for per-keystroke search updates.
@@ -261,9 +285,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           // Pinned directly below the status bar, above the Discover/Urgent
           // header — the rest of the page layout is unchanged. Discover is the
           // ONLY screen that carries this persistent strip (users browse a live
-          // feed here); it's thin and shows only while offline.
-          Consumer<ConnectivityProvider>(
-            builder: (_, connectivity, __) => connectivity.isOffline
+          // feed here); it's thin and shows only while offline. With nothing to
+          // show, the feed's own offline view says it instead: one message,
+          // never two saying the same thing (owner, 2026-12-07).
+          Consumer2<ConnectivityProvider, AppProvider>(
+            builder: (_, connectivity, provider, __) => connectivity.isOffline &&
+                    provider.feedPresentation == FeedPresentation.content
                 ? const OfflineBanner()
                 : const SizedBox.shrink(),
           ),
@@ -600,9 +627,16 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                               if (!mounted || selection == null) return;
                               // One request, and only when something actually changed
                               // — applyFilterSelection reports which it was.
-                              final changed =
-                                  await provider.applyFilterSelection(selection);
-                              if (mounted && changed) _loadSponsoredSlots();
+                              //
+                              // The new filter is set before the feed request
+                              // goes out, so the slots for it are asked for in
+                              // parallel and are usually ready to join the new
+                              // feed's crossfade (asked after, they always
+                              // arrived late and pushed cards down).
+                              final before = provider.filterSelection;
+                              final applying = provider.applyFilterSelection(selection);
+                              if (provider.filterSelection != before) _loadSponsoredSlots();
+                              await applying;
                             },
                             // Sized and shaped as a FilterPill, because it belongs to
                             // that row. It used to be a 12-radius square beside three
@@ -775,7 +809,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           // reader where they were.
           FeedPresentation.content => KeyedSubtree(
               key: ValueKey('feed-${provider.feedGeneration}'),
-              child: _buildFeedList(provider.filteredPosts, provider),
+              child: Builder(builder: (context) {
+                _takeHeldSlotsAt(provider.feedGeneration);
+                return _buildFeedList(provider.filteredPosts, provider);
+              }),
             ),
         });
       },

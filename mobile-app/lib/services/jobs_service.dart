@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -8,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'api_client.dart';
 import '../config/api_config.dart';
 import '../models/job_lifecycle.dart';
+import '../models/post_model.dart';
 
 class JobsException implements Exception {
   final String message;
@@ -170,15 +172,44 @@ class JobsService {
 
       if (response.statusCode == 200) {
         final body = response.body.trim();
-        if (body == 'null' || body.isEmpty) return null;
-        final json = jsonDecode(body) as Map<String, dynamic>?;
-        if (json == null) return null;
-        return JobCompletionStatus.fromJson(json);
+        final json = (body == 'null' || body.isEmpty)
+            ? null
+            : jsonDecode(body) as Map<String, dynamic>?;
+        final status = json == null ? null : JobCompletionStatus.fromJson(json);
+        _statusMemo[postId] = status;
+        return status;
       }
     } catch (e) {
       debugPrint('[JobsService] getJobStatus error: $e');
     }
     return null;
+  }
+
+  // ── Known job statuses ─────────────────────────────────────────────────
+  //
+  // A job screen used to open without its completion status and then insert
+  // the status card and change its bottom bar when the answer came ("Mark
+  // Job Done" turning into something else). Answers are kept here, warmed by
+  // My posts for the viewer's own jobs, and read on the screen's first frame.
+  // "No status yet" is an answer too (a stored null); a failed read is not.
+
+  static final Map<String, JobCompletionStatus?> _statusMemo = {};
+
+  /// Whether the server has answered for [postId] this session.
+  static bool hasKnownJobStatus(String postId) => _statusMemo.containsKey(postId);
+
+  /// That answer (null = no completion yet). Check [hasKnownJobStatus] first.
+  static JobCompletionStatus? knownJobStatus(String postId) => _statusMemo[postId];
+
+  /// Asks, in the background, for every job in [posts] that has a provider
+  /// and is not known yet.
+  static void warmJobStatuses(Iterable<PostModel> posts) {
+    for (final p in posts) {
+      if ((p.selectedProviderUserId ?? '').isEmpty) continue;
+      if (p.status != 'assigned' && p.status != 'completed' && p.status != 'disputed') continue;
+      if (hasKnownJobStatus(p.id)) continue;
+      unawaited(getJobStatus(p.id));
+    }
   }
 
   /// Archive (soft delete) a post via the backend. The server enforces the

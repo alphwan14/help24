@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../services/auth_service.dart';
 import '../theme/app_icons.dart';
 import '../utils/auth_error_mapper.dart';
+import '../config/auth_methods.dart';
 import '../utils/kenyan_phone.dart';
 
 /// Every way into THIS account, and a way to add the ones it lacks.
@@ -118,7 +119,10 @@ class _SignInMethodsScreenState extends State<SignInMethodsScreen> {
             connected: AuthService.hasPhone,
             detail: AuthService.hasPhone && phone != null ? KenyanPhone.maskE164(phone) : null,
             busy: auth.isLoading,
-            onAdd: () => _addPhone(auth),
+            // Adding a phone sends the same code sign-in does, which Firebase
+            // cannot send yet (config/auth_methods.dart).
+            onAdd: kPhoneSignInEnabled ? () => _addPhone(auth) : null,
+            unavailable: kPhoneSignInEnabled ? null : 'Coming soon',
           ),
         ],
       ),
@@ -132,7 +136,11 @@ class _MethodRow extends StatelessWidget {
   final bool connected;
   final String? detail;
   final bool busy;
-  final VoidCallback onAdd;
+  final VoidCallback? onAdd;
+
+  /// Set when this way in is switched off: said in place of "Not added",
+  /// with no Add button.
+  final String? unavailable;
 
   const _MethodRow({
     required this.icon,
@@ -141,6 +149,7 @@ class _MethodRow extends StatelessWidget {
     required this.detail,
     required this.busy,
     required this.onAdd,
+    this.unavailable,
   });
 
   @override
@@ -150,10 +159,12 @@ class _MethodRow extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       leading: Icon(icon),
       title: Text(title),
-      subtitle: Text(connected ? (detail ?? 'Connected') : 'Not added'),
+      subtitle: Text(connected ? (detail ?? 'Connected') : (unavailable ?? 'Not added')),
       trailing: connected
           ? Icon(AppIcons.success, color: scheme.primary, semanticLabel: 'Connected')
-          : OutlinedButton(onPressed: busy ? null : onAdd, child: const Text('Add')),
+          : (onAdd == null
+              ? null
+              : OutlinedButton(onPressed: busy ? null : onAdd, child: const Text('Add'))),
     );
   }
 }

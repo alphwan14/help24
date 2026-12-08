@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:local_auth/error_codes.dart' as auth_error;
 import 'package:local_auth/local_auth.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import '../config/app_urls.dart';
 import '../utils/action_feedback.dart';
@@ -30,8 +29,9 @@ import '../services/notification_service.dart';
 import '../services/notification_toggle_state.dart';
 import '../services/payout_authority.dart';
 import '../services/payout_service.dart';
+import '../services/remote_config_service.dart';
 import '../services/reputation_service.dart';
-import '../services/verification_service.dart';
+import '../services/profile_warmup.dart';
 import '../services/user_profile_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../theme/app_icons.dart';
@@ -46,7 +46,6 @@ import 'professional_profile_screen.dart';
 import 'sign_in_methods_screen.dart';
 import 'support_thread_screen.dart';
 import 'agent_code_screen.dart';
-import '../services/agent_code_service.dart';
 import '../services/auth_service.dart';
 import 'promotion/promote_business_screen.dart';
 import 'provider/payout_destinations_screen.dart';
@@ -58,11 +57,86 @@ import 'provider/provider_onboarding_screen.dart';
 import 'location_permission_explainer_screen.dart';
 import 'account_status_screen.dart';
 
+/// PROFILE PAINTS ONCE, COMPLETE.
+///
+/// Signed in, Profile needs the account's row (is this a provider?) and the
+/// setup facts ("Get ready to work") before its first frame, or it draws a
+/// plain profile that then grows provider rows and a setup card in front of
+/// the person (owner report, 2026-12-07). Sign-in primes both
+/// (ProfileWarmup); this gate is the fallback when they are not in yet: the
+/// whole page waits behind one quiet loader and then appears in its final
+/// shape. After [_giveUpAfter] it shows whatever is known rather than wait on
+/// a network that is not coming (offline on a first sign-in).
+class _ProfileReadyGate extends StatefulWidget {
+  const _ProfileReadyGate({required this.uid, required this.child});
+
+  /// Empty when signed out: nothing to wait for.
+  final String uid;
+  final Widget child;
+
+  @override
+  State<_ProfileReadyGate> createState() => _ProfileReadyGateState();
+}
+
+class _ProfileReadyGateState extends State<_ProfileReadyGate> {
+  static const _giveUpAfter = Duration(seconds: 6);
+  Timer? _timer;
+  String _gaveUpFor = '';
+  String _primedFor = '';
+
+  bool get _ready =>
+      widget.uid.isEmpty ||
+      _gaveUpFor == widget.uid ||
+      ProfileSnapshotCache.isComplete(widget.uid);
+
+  void _arm() {
+    if (_ready || _primedFor == widget.uid) return;
+    _primedFor = widget.uid;
+    final uid = widget.uid;
+    unawaited(ProfileWarmup.prime(uid));
+    _timer?.cancel();
+    _timer = Timer(_giveUpAfter, () {
+      if (mounted && widget.uid == uid) setState(() => _gaveUpFor = uid);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: ProfileSnapshotCache.revision,
+      builder: (context, _, __) {
+        _arm();
+        if (_ready) return widget.child;
+        return const Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final uid = context.select<AuthProvider, String>(
+      (a) => a.isLoggedIn ? (a.currentUserId ?? '') : '',
+    );
+    return _ProfileReadyGate(uid: uid, child: _body(context));
+  }
+
+  Widget _body(BuildContext context) {
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -279,16 +353,18 @@ class ProfileScreen extends StatelessWidget {
             // plain text reads calmer: one action, two quiet links, the
             // version. Sign out is an action in place, so it has no chevron
             // and no icon arguing about direction.
+            //
+            // Signed out, the header already carries the one "Sign in" button,
+            // so the footer has no action at all (a second "Sign in" here was
+            // the same thing twice, owner 2026-12-07).
             Consumer<AuthProvider>(
-              builder: (context, auth, _) => _FooterAction(
-                label: auth.isLoggedIn ? 'Sign out' : 'Sign in',
-                color: auth.isLoggedIn
-                    ? AppColors.of(context).criticalText
-                    : AppColors.of(context).contentPrimary,
-                onTap: auth.isLoggedIn
-                    ? () => _showLogoutDialog(context, auth)
-                    : () => _navigateToAuth(context),
-              ),
+              builder: (context, auth, _) => auth.isLoggedIn
+                  ? _FooterAction(
+                      label: 'Sign out',
+                      color: AppColors.of(context).criticalText,
+                      onTap: () => _showLogoutDialog(context, auth),
+                    )
+                  : const SizedBox.shrink(),
             ),
             const SizedBox(height: AppSpace.lg),
             Row(
@@ -308,16 +384,19 @@ class ProfileScreen extends StatelessWidget {
             const SizedBox(height: AppSpace.sm),
 
             // Version: read from the installed package, never hard-coded.
-            FutureBuilder<PackageInfo>(
-              future: PackageInfo.fromPlatform(),
-              builder: (context, snap) => Text(
-                snap.hasData ? 'Help24 v${snap.data!.version}' : 'Help24',
+            // RemoteConfigService read it at startup, so the line is complete
+            // on the first frame (a FutureBuilder here drew "Help24" and then
+            // "Help24 v1.0.14").
+            Builder(builder: (context) {
+              final version = RemoteConfigService.instance.appVersion;
+              return Text(
+                version.isEmpty ? 'Help24' : 'Help24 v$version',
                 style: AppTypeScale.meta.copyWith(
                   fontFamily: AppTypeScale.family,
                   color: AppColors.of(context).contentTertiary,
                 ),
-              ),
-            ),
+              );
+            }),
             const SizedBox(height: AppSpace.xl),
           ],
         ),
@@ -549,38 +628,7 @@ class _LoggedInSectionsState extends State<_LoggedInSections> {
   /// is there on the first frame. A read that fails keeps the last answer
   /// rather than hiding a row that was on screen.
   Future<void> _loadSetup() async {
-    final cached = ProfileSnapshotCache.setup(widget.uid);
-    var payoutAvailable = true;
-
-    Future<bool?> readIdVerified() async {
-      try {
-        return (await VerificationService.myStatus()).idVerified;
-      } catch (_) {
-        return cached?.idVerified;
-      }
-    }
-
-    Future<bool?> readHasPayout() async {
-      try {
-        final destinations = await PayoutService.listDestinations(widget.uid);
-        return destinations.any((d) => d.status == PayoutDestinationStatus.active);
-      } on PayoutException catch (e) {
-        if (e.featureUnavailable) {
-          payoutAvailable = false;
-          return null;
-        }
-        return cached?.hasPayout;
-      } catch (_) {
-        return cached?.hasPayout;
-      }
-    }
-
-    final results = await Future.wait([readIdVerified(), readHasPayout()]);
-    final facts = ProfileSetupFacts(
-      idVerified: results[0],
-      hasPayout: results[1],
-      payoutAvailable: payoutAvailable,
-    );
+    final facts = await ProfileWarmup.readSetupFacts(widget.uid);
     ProfileSnapshotCache.rememberSetup(widget.uid, facts);
     if (!mounted) return;
     setState(() => _applySetup(facts));
@@ -602,11 +650,14 @@ class _LoggedInSectionsState extends State<_LoggedInSections> {
   /// Whether "Who helped you join?" applies to this account, the SERVER's
   /// answer (my_agent_credit.can_change: the first 3 days). Hidden until it
   /// says yes, and for good after: past the window the row is clutter.
-  bool _agentCodesOpen = false;
+  /// Starts from the last answer (ProfileSnapshotCache, primed at sign-in),
+  /// so the row is there, or not, on the first frame.
+  late bool _agentCodesOpen = ProfileSnapshotCache.agentWindow(widget.uid) ?? false;
 
   Future<void> _loadAgentWindow() async {
-    final credit = await AgentCodeService.myCredit();
-    if (mounted) setState(() => _agentCodesOpen = credit?.canChange ?? false);
+    final open = await ProfileWarmup.readAgentWindow(widget.uid);
+    if (open == null || !mounted || open == _agentCodesOpen) return;
+    setState(() => _agentCodesOpen = open);
   }
 
   @override
@@ -623,7 +674,7 @@ class _LoggedInSectionsState extends State<_LoggedInSections> {
     if (oldWidget.uid != widget.uid) {
       _stream = UserProfileService.watchUser(widget.uid);
       _ensureAttempted = false;
-      _agentCodesOpen = false;
+      _agentCodesOpen = ProfileSnapshotCache.agentWindow(widget.uid) ?? false;
       _setupLoaded = false;
       _restoreSetup();
       _loadAgentWindow();

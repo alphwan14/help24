@@ -618,6 +618,33 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   // Typing indicator state
   bool _otherIsTyping = false;
+  // ── Header second line, written once ─────────────────────────────────────
+  //
+  // The line under the name ("Plumber · ★4.8 · 34 jobs", "Customer ·
+  // Kisauni") is built from the other person (chat database), their record
+  // and the job post (network). It used to be drawn from whatever had arrived
+  // and rewritten as the rest came in. Now it is held (the line's space kept,
+  // so nothing shifts) until the person and the post are known, or
+  // [_headerGrace] passes, and the last line for this chat is reused at once
+  // on a reopen.
+  static final Map<String, String> _headerLineMemo = {};
+  static const Duration _headerGrace = Duration(milliseconds: 1200);
+  bool _partnerLoaded = false;
+  bool _postResolved = false;
+  bool _headerGraceOver = false;
+  Timer? _headerGraceTimer;
+
+  bool get _headerSettled => _headerGraceOver || (_partnerLoaded && _postResolved);
+
+  /// What the header's second line says right now (see above).
+  String? _headerLine() {
+    final memoKey = widget.conversation.id;
+    if (!_headerSettled) return _headerLineMemo[memoKey] ?? '\u00A0';
+    final line = _headerSubtitle();
+    if (line != null) _headerLineMemo[memoKey] = line;
+    return line;
+  }
+
   Timer? _typingDebounce;
   Timer? _typingClearTimer;
 
@@ -672,6 +699,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   JobLifecycle? _lifecycle;
   AdaptivePoll? _jobPoll;
   static final Map<String, JobLifecycle> _lifecycleMemo = {};
+
+  /// The job post this session last saw, by post id: with [_lifecycleMemo] a
+  /// reopened chat draws its pinned job bar complete on the first frame
+  /// instead of a bare title that fills in as the post arrives.
+  static final Map<String, PostModel> _chatPostMemo = {};
 
   // ── Thread presentation ──
   /// The rows last built, the sticky day pill reads them on scroll.
@@ -755,6 +787,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// resolver path (id discovered by lookup) are literally the same code,
   /// the divergence between them is what §D1 was.
   void _beginExistingChat() {
+    // What this phone hid or cleared, applied BEFORE the first frame seeds the
+    // thread: read after, a "deleted for me" message showed and then vanished.
+    if (ChatLocalPrefs.isLoaded) {
+      _hiddenIds = ChatLocalPrefs.hiddenMessageIdsSync(_chatId);
+      _clearedBefore = ChatLocalPrefs.clearedBeforeSync(_chatId);
+      _isMuted = ChatLocalPrefs.isMutedSync(_chatId);
+    }
     _loadLocalPrefs();
     // FIRST FRAME: if this thread is already mirrored in memory, seed it
     // synchronously so the chat opens with its history on screen, no spinner
@@ -909,6 +948,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // Read here, not in dispose(): the element is active now and defunct then.
     _appProvider = context.read<AppProvider>();
     _activeChatId = widget.conversation.id;
+    _headerGraceTimer = Timer(_headerGrace, () {
+      if (mounted && !_headerSettled) setState(() => _headerGraceOver = true);
+    });
     // The database first: who this is, and anything written by a sync or a
     // push while the screen is open.
     unawaited(_loadPartner());
@@ -974,7 +1016,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // The pinned job bar: the memo paints it at once, the poll keeps it
     // honest. Parks while offline; one immediate refresh on reconnect.
     final memoPost = _postId;
-    if (memoPost != null) _lifecycle = _lifecycleMemo[memoPost];
+    if (memoPost != null) {
+      _lifecycle = _lifecycleMemo[memoPost];
+      // After _ensureChatPost above, so the fresh read still happens.
+      _chatPost ??= _chatPostMemo[memoPost];
+    }
     _jobPoll = AdaptivePoll(
       interval: const Duration(seconds: 30),
       onTick: () {
@@ -1051,6 +1097,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _headerGraceTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     // Clear active chat so notifications resume for other chats.
     //
@@ -1127,6 +1174,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final stored = _chatId.isEmpty ? null : await ChatStore.instance.conversation(uid, _chatId);
     if (!mounted) return;
     setState(() {
+      _partnerLoaded = true;
       _partner = person;
       _storedPartnerName = ChatPeople.knownOrNull(stored?.userName);
       final profession = person?.profession;
@@ -2519,12 +2567,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _ensureChatPost() {
     final postId = _postId;
     if (_chatPost != null || postId == null || postId.isEmpty) {
+      _postResolved = true;
       return Future.value();
     }
     return _chatPostFetch ??= PostService.getPostById(postId).then((post) {
-      if (mounted && post != null) setState(() => _chatPost = post);
+      if (mounted) {
+        setState(() {
+          if (post != null) {
+            _chatPost = post;
+            _chatPostMemo[postId] = post;
+          }
+          _postResolved = true;
+        });
+      }
     }).catchError((_) {
       _chatPostFetch = null; // allow a retry on the next intent
+      if (mounted) setState(() => _postResolved = true);
     });
   }
 
@@ -3149,7 +3207,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (!postAlreadyFresh) {
         final fresh = await PostService.getPostById(postId);
         if (!mounted) return;
-        if (fresh != null) setState(() => _chatPost = fresh);
+        if (fresh != null) {
+          _chatPostMemo[fresh.id] = fresh;
+          setState(() => _chatPost = fresh);
+        }
       }
       if (!_chatIsTheJob) {
         if (_lifecycle != null && mounted) setState(() => _lifecycle = null);
@@ -3203,7 +3264,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final title = fresh.isNotEmpty ? fresh : (hasTitle ? _postTitle!.trim() : '');
     if (title.isEmpty) return null;
     final arrived = _arrivedAt();
-    return deriveChatJobBar(ChatJobInputs(
+    final derived = deriveChatJobBar(ChatJobInputs(
       viewerId: widget.currentUserId,
       partnerId: widget.conversation.participantId,
       partnerName: _partnerName,
@@ -3224,6 +3285,24 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       arrivedAt: arrived,
       arrivalClock: arrived == null ? null : formatClockTime(context, arrived),
     ));
+    // Nothing known about the job yet (first open since launch): the bar's
+    // second line is held blank rather than saying "Job details" and turning
+    // into the price or stage a moment later. Same rule and grace as the
+    // header's line; offline, the fallback shows once the grace is over.
+    final unknown = post == null && _lifecycle == null && !_postResolved && !_headerGraceOver;
+    if (!unknown) return derived;
+    return ChatJobBarState(
+      stage: derived.stage,
+      title: derived.title,
+      status: '\u00A0',
+      tone: derived.tone,
+      tile: derived.tile,
+      action: derived.action,
+      actionLabel: derived.actionLabel,
+      primary: derived.primary,
+      segments: derived.segments,
+      stageLabel: derived.stageLabel,
+    );
   }
 
   /// The bar's button. Every route refreshes the bar on return.
@@ -3645,14 +3724,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   /// Offline, with nothing of this thread on the phone. Not an error, and not
   /// "No messages yet", which would be a claim about a conversation this
-  /// phone simply has not seen. It says what will happen instead.
+  /// phone simply has not seen. The header already says "Waiting for
+  /// network", ONE quiet line for the whole screen (owner, 2026-12-07: the
+  /// banner, the header and an icon here all saying "offline" was alarming),
+  /// so the thread stays empty until it can show something real.
   Widget _offlineThreadNotice() {
     _lastMessageCount = 0;
-    return _threadNotice(
-      icon: AppIcons.noConnection,
-      title: 'Waiting for network',
-      body: "This chat's messages will appear here when you're back online.",
-    );
+    return const SizedBox.expand();
   }
 
   Widget _buildThread({required bool offline}) {
@@ -3802,7 +3880,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 userId: widget.conversation.participantId,
                 avatarUrl: _partner?.avatarUrl ?? widget.conversation.userAvatar,
                 avatarPath: _partner?.avatarPath ?? widget.conversation.userAvatarPath,
-                subtitle: syncLabel ?? _headerSubtitle(),
+                subtitle: syncLabel ?? _headerLine(),
                 typing: _otherIsTyping && syncLabel == null,
                 online: _onlineStatus == 'online' && syncLabel == null,
                 onBack: () => Navigator.of(context).pop(),
@@ -3821,7 +3899,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
-          if (offline) const ChatOfflineBanner(),
           if (jobBar != null)
             ChatJobBar(
               state: jobBar,

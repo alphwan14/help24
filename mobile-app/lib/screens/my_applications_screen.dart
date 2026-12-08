@@ -52,10 +52,15 @@ class MyApplicationsScreen extends StatefulWidget {
   /// See `MyPostsScreen.embedded`.
   final bool embedded;
 
+  /// How many posts this person has applied to (AppProvider). When it moves
+  /// the list refreshes in place, without going back to a spinner.
+  final int? appliedCount;
+
   const MyApplicationsScreen({
     super.key,
     required this.userId,
     this.embedded = false,
+    this.appliedCount,
   });
 
   @override
@@ -92,8 +97,15 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    if (mounted) setState(() => _loading = true);
+  @override
+  void didUpdateWidget(covariant MyApplicationsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.appliedCount != widget.appliedCount) _load(quiet: true);
+  }
+
+  /// [quiet] keeps what is on screen while the fresh list is fetched.
+  Future<void> _load({bool quiet = false}) async {
+    if (mounted && !quiet) setState(() => _loading = true);
     try {
       final applications =
           await ApplicationService.getMyApplications(widget.userId);
@@ -159,6 +171,8 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
     } catch (e) {
       debugPrint('[APPLICATIONS] load failed: $e');
       if (!mounted) return;
+      // A background refresh that fails keeps the list that is showing.
+      if (quiet && (_items.isNotEmpty || _unresolved > 0)) return;
       setState(() {
         _loading = false;
         // Either service can fail offline — the applications read wraps its

@@ -91,4 +91,19 @@ void main() {
     await pumpEventQueue();
     expect(cache.peek('me', 'p1')?.pendingPostId, 'req-1');
   });
+
+  test('a closed request is known from the post itself; an open one asks the server', () {
+    Map<String, dynamic> marker([String? closed]) => {
+          '_hire_again': {
+            'provider_id': 'p1',
+            'from_post_id': 'old',
+            'asked_at': '2026-12-05T10:00:00Z',
+            if (closed != null) 'closed': closed,
+          },
+        };
+    expect(hireAgainStateFromAttributes(marker('declined')), HireAgainState.declined);
+    expect(hireAgainStateFromAttributes(marker('withdrawn')), HireAgainState.withdrawn);
+    expect(hireAgainStateFromAttributes(marker()), isNull);
+    expect(hireAgainStateFromAttributes(const {}), isNull);
+  });
 }
