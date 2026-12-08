@@ -157,15 +157,17 @@ class _ActivityScreenState extends State<ActivityScreen> {
                           key: ValueKey('activity_posts_$uid'),
                           userId: uid,
                           embedded: true),
-                      // Also keyed by how many things this person has applied
-                      // to. The tabs live in an IndexedStack and keep their
-                      // state, so applying and then walking straight here
-                      // would otherwise show a list fetched before the apply.
-                      // The count only moves when you apply, which is exactly
-                      // when the list is stale.
+                      // Told how many things this person has applied to. The
+                      // tabs live in an IndexedStack and keep their state, so
+                      // applying and then walking straight here would show a
+                      // list fetched before the apply; a new count refreshes
+                      // it in place. It used to be part of the KEY, which
+                      // rebuilt the tab back to a spinner when the count first
+                      // loaded after sign-in (a visible flicker).
                       MyApplicationsScreen(
-                          key: ValueKey('activity_applied_${uid}_$applied'),
+                          key: ValueKey('activity_applied_$uid'),
                           userId: uid,
+                          appliedCount: applied,
                           embedded: true),
                       SavedScreen(
                           key: ValueKey('activity_saved_$uid'),

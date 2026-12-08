@@ -22,11 +22,20 @@ class ProfileSnapshotCache {
   ProfileSnapshotCache._();
 
   static SharedPreferences? _prefs;
+
+  /// Moves whenever a row or setup facts are stored, so a screen holding
+  /// itself until both are known can listen ([isComplete]).
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  /// Whether Profile can paint complete for [uid]: its row and setup facts.
+  static bool isComplete(String uid) => user(uid) != null && setup(uid) != null;
   static final Map<String, Map<String, dynamic>> _rows = {};
   static final Map<String, ProfileSetupFacts> _setup = {};
 
   static const _rowPrefix = 'profile_row_v1_';
   static const _setupPrefix = 'profile_setup_v1_';
+  static const _agentPrefix = 'profile_agent_window_v1_';
+  static final Map<String, bool> _agentWindow = {};
 
   /// Called once in main.dart with the preferences it already loaded.
   static void load(SharedPreferences prefs) => _prefs = prefs;
@@ -53,6 +62,7 @@ class ProfileSnapshotCache {
     } catch (_) {
       // A value JSON cannot hold: the memory copy still serves this session.
     }
+    revision.value++;
   }
 
   static ProfileSetupFacts? setup(String uid) {
@@ -72,6 +82,7 @@ class ProfileSnapshotCache {
   static void rememberSetup(String uid, ProfileSetupFacts facts) {
     if (uid.isEmpty) return;
     _setup[uid] = facts;
+    revision.value++;
     _prefs?.setString(
       '$_setupPrefix$uid',
       jsonEncode({
@@ -82,14 +93,34 @@ class ProfileSnapshotCache {
     );
   }
 
+  /// Whether "Who helped you join?" was open for [uid] last time (the
+  /// server's my_agent_credit.can_change), or null if never asked.
+  static bool? agentWindow(String uid) {
+    if (uid.isEmpty) return null;
+    final hit = _agentWindow[uid];
+    if (hit != null) return hit;
+    final stored = _prefs?.getBool('$_agentPrefix$uid');
+    if (stored != null) _agentWindow[uid] = stored;
+    return stored;
+  }
+
+  static void rememberAgentWindow(String uid, bool open) {
+    if (uid.isEmpty) return;
+    _agentWindow[uid] = open;
+    _prefs?.setBool('$_agentPrefix$uid', open);
+  }
+
   /// Forget every account's snapshot (sign-out).
   static Future<void> clear() async {
     _rows.clear();
     _setup.clear();
+    _agentWindow.clear();
     final prefs = _prefs;
     if (prefs == null) return;
     for (final key in prefs.getKeys().toList()) {
-      if (key.startsWith(_rowPrefix) || key.startsWith(_setupPrefix)) {
+      if (key.startsWith(_rowPrefix) ||
+          key.startsWith(_setupPrefix) ||
+          key.startsWith(_agentPrefix)) {
         await prefs.remove(key);
       }
     }

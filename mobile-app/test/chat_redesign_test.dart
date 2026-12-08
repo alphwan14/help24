@@ -228,7 +228,6 @@ void main() {
         ),
       ]);
     },
-    'offline_banner': () => const ChatOfflineBanner(),
     'job_bar_offer': () => jobBar(bar(
           client: true,
           offers: [ChatJobOffer(applicantId: 'them', price: 1100, at: ChatFixtures.at(9, 0))],

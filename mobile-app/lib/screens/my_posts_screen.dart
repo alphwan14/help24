@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import '../models/post_model.dart';
 import '../providers/app_provider.dart';
 import '../services/hire_again_cache.dart';
+import '../services/jobs_service.dart';
+import '../services/mpesa_service.dart';
 import '../services/user_profile_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
@@ -70,7 +72,13 @@ class _MyPostsScreenState extends State<MyPostsScreen> {
   Future<List<PostModel>> _loadPosts() {
     final future = UserProfileService.getAuthoredPosts(widget.userId);
     future.then(
-      (posts) => HireAgainCache.instance.warmFromPosts(widget.userId, posts),
+      (posts) {
+        HireAgainCache.instance.warmFromPosts(widget.userId, posts);
+        // And each job's completion status, for its status card and bar.
+        JobsService.warmJobStatuses(posts);
+        // And whether each assigned job is paid, for its pay button.
+        MpesaService.warmSecured(posts);
+      },
       onError: (Object _) {},
     );
     return future;

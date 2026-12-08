@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +8,7 @@ import 'package:http/http.dart' as http;
 // for its response types. See api_client.dart.
 import 'api_client.dart';
 import '../config/api_config.dart';
+import '../models/post_model.dart';
 import '../utils/phone_utils.dart';
 
 class MpesaException implements Exception {
@@ -241,6 +243,48 @@ class MpesaService {
 
     throw MpesaException('Could not fetch payment status',
         statusCode: response.statusCode);
+  }
+
+  // ── Whether a job is already paid for ───────────────────────────────────
+  //
+  // The job screen's pay button used to open as a spinner and then become
+  // "Secure Service" or "Payment Secured". Answers are kept here, warmed by
+  // My posts for the viewer's assigned jobs, and read on the first frame.
+
+  /// A transaction in any post-payment state means the job is paid for.
+  static const Set<String> securedStatuses = {
+    'paid', 'payout_pending', 'released', 'disputed', 'refunded',
+  };
+
+  static final Map<String, bool> _securedMemo = {};
+
+  /// The last answer for [postId] this session, or null if none yet.
+  static bool? knownSecured(String postId) => _securedMemo[postId];
+
+  /// Asks whether [postId] is paid for, remembers a definite answer (a
+  /// status, or 404 = no payment yet), and returns it. Any other failure
+  /// answers false, as the button always did, without remembering it.
+  static Future<bool> checkSecured(String postId) async {
+    try {
+      final status = await pollPaymentStatus(postId);
+      return _securedMemo[postId] = securedStatuses.contains(status.status);
+    } on MpesaException catch (e) {
+      if (e.statusCode == 404) _securedMemo[postId] = false;
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Asks, in the background, about each assigned paid-for-later job in
+  /// [posts] that is not known yet.
+  static void warmSecured(Iterable<PostModel> posts) {
+    for (final p in posts) {
+      if (p.status != 'assigned' || p.price <= 0) continue;
+      if ((p.selectedProviderUserId ?? '').isEmpty) continue;
+      if (_securedMemo.containsKey(p.id)) continue;
+      unawaited(checkSecured(p.id));
+    }
   }
 
   /// What paying for this job costs, exactly as the server will charge it.

@@ -292,6 +292,22 @@ class UserProfileService {
     return controller.stream;
   }
 
+  /// Reads the signed-in user's own row into [ProfileSnapshotCache], so the
+  /// next Profile opens complete (services/profile_warmup.dart). True when a
+  /// row was stored.
+  static Future<bool> primeOwnRow(String uid) async {
+    if (!_isAvailable || uid.isEmpty) return false;
+    try {
+      final r = await _ownRow(uid);
+      if (r == null) return false;
+      ProfileSnapshotCache.rememberRow(uid, r);
+      return true;
+    } catch (e) {
+      debugPrint('UserProfileService primeOwnRow: $e');
+      return false;
+    }
+  }
+
   /// One-time fetch from Supabase users.
   static Future<UserModel?> getUser(String? uid) async {
     if (!_isAvailable || uid == null || uid.isEmpty) return null;

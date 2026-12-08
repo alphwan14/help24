@@ -261,9 +261,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           // Pinned directly below the status bar, above the Discover/Urgent
           // header — the rest of the page layout is unchanged. Discover is the
           // ONLY screen that carries this persistent strip (users browse a live
-          // feed here); it's thin and shows only while offline.
-          Consumer<ConnectivityProvider>(
-            builder: (_, connectivity, __) => connectivity.isOffline
+          // feed here); it's thin and shows only while offline. With nothing to
+          // show, the feed's own offline view says it instead: one message,
+          // never two saying the same thing (owner, 2026-12-07).
+          Consumer2<ConnectivityProvider, AppProvider>(
+            builder: (_, connectivity, provider, __) => connectivity.isOffline &&
+                    provider.feedPresentation == FeedPresentation.content
                 ? const OfflineBanner()
                 : const SizedBox.shrink(),
           ),

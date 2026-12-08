@@ -453,42 +453,6 @@ class _JobAction extends StatelessWidget {
   }
 }
 
-// ── Offline banner ───────────────────────────────────────────────────────────
-
-class ChatOfflineBanner extends StatelessWidget {
-  const ChatOfflineBanner({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = ChatColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: Semantics(
-        liveRegion: true,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(
-            color: c.warningTile,
-            borderRadius: const BorderRadius.all(Radius.circular(ChatGeometry.bannerRadius)),
-          ),
-          child: Row(
-            children: [
-              ExcludeSemantics(child: Icon(AppIcons.noConnection, size: 18, color: c.onWarningTile)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  "You're offline. Messages will send when you reconnect.",
-                  style: TextStyle(fontSize: 13, height: 18 / 13, color: c.onWarningTile),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // ── Composer ─────────────────────────────────────────────────────────────────
 
 /// The quietest thing on the screen: a borderless pill with attach and

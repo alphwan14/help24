@@ -29,7 +29,11 @@ class ChatLocalPrefs {
   /// Populated by [ensureLoaded]; empty until then.
   static Set<String> _mutedCache = {};
   static final Map<String, DateTime> _clearedCache = {};
+  static final Map<String, Set<String>> _hiddenCache = {};
   static bool _loaded = false;
+
+  /// Whether the synchronous mirrors below hold this session's answers.
+  static bool get isLoaded => _loaded;
 
   /// Drop the in-memory mirrors at the end of a session.
   ///
@@ -40,6 +44,7 @@ class ChatLocalPrefs {
   static void resetForSignOut() {
     _mutedCache = {};
     _clearedCache.clear();
+    _hiddenCache.clear();
     _loaded = false;
   }
 
@@ -50,6 +55,11 @@ class ChatLocalPrefs {
     final prefs = await _instance;
     _mutedCache = (prefs.getStringList(_kMutedChats) ?? const []).toSet();
     for (final key in prefs.getKeys()) {
+      if (key.startsWith(_kHiddenPrefix)) {
+        _hiddenCache[key.substring(_kHiddenPrefix.length)] =
+            _decodeIds(prefs.getString(key));
+        continue;
+      }
       if (!key.startsWith(_kClearedPrefix)) continue;
       final raw = prefs.getString(key);
       final parsed = raw != null ? DateTime.tryParse(raw) : null;
@@ -112,7 +122,15 @@ class ChatLocalPrefs {
   static Future<Set<String>> hiddenMessageIds(String chatId) async {
     if (chatId.isEmpty) return {};
     final prefs = await _instance;
-    final raw = prefs.getString('$_kHiddenPrefix$chatId');
+    return _decodeIds(prefs.getString('$_kHiddenPrefix$chatId'));
+  }
+
+  /// Synchronous mirror, so a chat opens with "deleted for me" messages
+  /// already gone instead of showing them for a frame and then removing them.
+  static Set<String> hiddenMessageIdsSync(String chatId) =>
+      {...?_hiddenCache[chatId]};
+
+  static Set<String> _decodeIds(String? raw) {
     if (raw == null || raw.isEmpty) return {};
     try {
       final list = jsonDecode(raw) as List<dynamic>;
@@ -129,6 +147,7 @@ class ChatLocalPrefs {
     ids.add(messageId);
     // Cap growth: nobody needs thousands of individually hidden messages.
     final trimmed = ids.length > 500 ? ids.skip(ids.length - 500).toSet() : ids;
+    _hiddenCache[chatId] = trimmed;
     await prefs.setString('$_kHiddenPrefix$chatId', jsonEncode(trimmed.toList()));
   }
 }

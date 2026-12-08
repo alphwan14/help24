@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../config/auth_methods.dart';
+import '../providers/app_provider.dart';
+import '../services/profile_snapshot_cache.dart';
+import '../services/profile_warmup.dart';
 import '../theme/app_icons.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -130,6 +134,34 @@ class _AuthScreenState extends State<AuthScreen> {
   void _onSuccess() {
     if (_dismissed || !mounted) return;
     _dismissed = true;
+    unawaited(_primeThenDismiss());
+  }
+
+  /// Signed in: before this screen goes, ask for everything Profile shows
+  /// (ProfileWarmup) under the spinner that is already up, so the app the
+  /// person lands in is complete on its first frame instead of growing
+  /// provider rows and "Get ready to work" in front of them. Bounded by
+  /// ProfileWarmup.budget; skipped when this phone already knows.
+  ///
+  /// The same goes for which posts this account already applied to: without
+  /// it, the feed's cards grow "Applied" chips a moment after it appears.
+  Future<void> _primeThenDismiss() async {
+    final uid = context.read<AuthProvider>().currentUserId ?? '';
+    final app = context.read<AppProvider>();
+    final needsProfile = uid.isNotEmpty && !ProfileSnapshotCache.isComplete(uid);
+    final needsApplied = uid.isNotEmpty && !app.appliedStateKnown(uid);
+    if (needsProfile || needsApplied) {
+      setState(() => _resolvingProfile = true);
+      await Future.wait<void>([
+        if (needsProfile) ProfileWarmup.prime(uid),
+        if (needsApplied)
+          app
+              .loadMyApplications(uid)
+              .timeout(ProfileWarmup.budget, onTimeout: () {})
+              .catchError((Object _) {}),
+      ]);
+      if (!mounted) return;
+    }
     if (widget.onSuccess != null) {
       widget.onSuccess!.call();
     } else if (Navigator.canPop(context)) {
@@ -516,10 +548,13 @@ class _WelcomeStepState extends State<_WelcomeStep> {
             primary: true,
           ),
           const SizedBox(height: 12),
+          // Switched off until Firebase can send codes (config/auth_methods.dart):
+          // shown, dimmed, saying so, rather than a door that fails after the
+          // number is typed.
           _AuthButton(
-            label: 'Continue with phone',
+            label: kPhoneSignInEnabled ? 'Continue with phone' : kPhoneSignInUnavailable,
             icon: AppIcons.call,
-            onPressed: widget.onPhone,
+            onPressed: kPhoneSignInEnabled ? widget.onPhone : null,
             primary: false,
           ),
           const SizedBox(height: 20),
@@ -2408,7 +2443,8 @@ class _ObscureToggle extends StatelessWidget {
 class _AuthButton extends StatelessWidget {
   final String label;
   final IconData icon;
-  final VoidCallback onPressed;
+  /// Null shows the option dimmed and untappable (a switched-off method).
+  final VoidCallback? onPressed;
   final bool primary;
 
   const _AuthButton({
@@ -2421,7 +2457,7 @@ class _AuthButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Material(
+    final button = Material(
       color: primary
           ? AppTheme.primaryAccent
           : (isDark ? AppTheme.darkCard : AppTheme.lightCard),
@@ -2469,6 +2505,8 @@ class _AuthButton extends StatelessWidget {
         ),
       ),
     );
+    if (onPressed != null) return button;
+    return Opacity(opacity: 0.5, child: button);
   }
 }
 
