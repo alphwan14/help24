@@ -26,17 +26,18 @@ Build in WSL from a commit, never from Windows:
 
 ## Waiting
 
-Nothing since 1.0.14 Patch 7.
+Nothing since 1.0.14 Patch 8.
 
 Before `MPESA_ENV=production`: raise `ops.min_version` past a build that
 carries Patch 4. An unpatched 1.0.14 shows the 5% fee on a repeat job while the
 server charges less, and Patch 3 alone labels the repeat fee "only what M-Pesa
 charges Help24", which stopped being true on 2026-12-07 (docs/hire-again.md).
 
-## Shipped as 1.0.14+15 Patches 1 to 7 (2026-12-04 to 2026-12-08)
+## Shipped as 1.0.14+15 Patches 1 to 8 (2026-12-04 to 2026-12-08)
 
 | Patch | Shorebird | From | Change | Verified |
 |---|---|---|---|---|
+| 8 | id 890432, arm64 1,651,793 bytes | main `6b15dea` (PR #67 merged: Patch 7 + `fdf9f2f`) | Sponsored cards join Discover only at a feed install (asked in parallel with a filter change); a post opened by id warms its author's record (no grey bar); a declined/withdrawn Hire again request is known from its own marker on the first frame. Carries Patches 1 to 7 | Test build on the S20+: filter change, notification-opened job (author line and "They can't take this one" on the first frame). Built in WSL first time. Published APK (`a251e53f…`): start 1 downloaded patch 8, start 2 `active path …/patches/8`, the declined request from Notifications settles on its final bar at once |
 | 7 | id 890251, arm64 1,642,455 bytes | `cae3a84` (PR #67, on main `c00bec1` = Patch 6) | Offline is one quiet line (chat header only; Discover strip yields to its offline view); one "Sign in" on signed-out Profile; phone sign-in off (`config/auth_methods.dart`, "Phone sign-in coming soon"); sign-in primes Profile + applied set (`ProfileWarmup`) and Profile paints once; chat applies hidden/cleared messages before its first frame, writes its header line once, holds the job bar line until known; job status and payment state warmed by My posts; Applied tab refreshes in place. Carries Patches 1 to 6 | Test build on the S20+ (burst screenshots): offline chat, signed-out Profile, sign-in screen, Google sign-in as both test accounts (Profile complete on its first frame, unchanged for 20+ frames), Applied tab, hired job bar, chat from a cold start. Built in WSL first time. Published APK (`a251e53f…`): start 1 downloaded patch 7, start 2 `active path …/patches/7`, Sign-in methods shows "Phone number · Coming soon" |
 | 6 | id 887868, arm64 1,556,658 bytes | `fb41f3d` (PR #66, on main `820a9dd` = Patch 5) | The "Pay securely through Help24" card shows only on an open or assigned request (`PaymentCopy.protectionApplies`); a finished job no longer says the money is held until you approve. Carries Patches 1 to 5 | Test build on the S20+: finished "Cake Maker" goes Details → Applicants → "Job completed, payment released", no card; unpaid "Medical Transport Needed" keeps it above "Secure Service". Built in WSL first time (~13 min). Published APK (`a251e53f…`): start 1 downloaded patch 6, start 2 `active path …/patches/6`, card gone on Cake Maker |
 | 5 | id 887723, arm64 1,556,622 bytes | `66f605f` (PR #65, on main `96017e6`) | A finished job opens with its final bottom bar: My posts asks in the background whether each finished job's provider can be hired again (`HireAgainCache`), a finished job shows "Payment Secured" without a status request, and an unknown answer holds the bar's space empty. Before: spinner, then "Payment Secured", then "Hire <name> again" (owner report); carries Patches 1 to 4 | Reproduced first on the S20+ with burst screenshots. Test build (Windows arm64, release-signed): first frame of the page transition shows "Hire Alphonse Lincoln again". Built in WSL first time (~14 min, no asset or native warnings). Published APK (`a251e53f…`): start 1 downloaded patch 5, start 2 `active path …/patches/5`, Cake Maker opens straight on "Hire Alphonse Lincoln again" |
@@ -45,7 +46,7 @@ charges Help24", which stopped being true on 2026-12-07 (docs/hire-again.md).
 | 1 | id 877144, 545,790 bytes | `c572bbb` (PR #52) | Sheets: every handle drags its sheet away | S20+, published APK, `patches/1` active (session help24-c8) |
 | 2 | 660,706 bytes | main `e10d6da` (PR #51 + #52) | Chat notification Reply / Mark as read go through the NestJS API (`/notifications/chat-read`, `/notifications/chat-reply`, backend `7ff6a82` live first) instead of writing to Supabase; carries Patch 1 | S20+, published APK, `patches/2` active; Mark as read on a test chat answered 404 from the API (fake chat id), i.e. the new route |
 
-All seven Dart only: no native, dependency, icon or asset changes against `d9bd2a7`.
+All eight Dart only: no native, dependency, icon or asset changes against `d9bd2a7`.
 
 ## Shipped as 1.0.14+15 (2026-12-04)
 
