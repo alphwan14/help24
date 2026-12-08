@@ -140,6 +140,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   void initState() {
     super.initState();
     _selectedProviderId = post.selectedProviderUserId;
+    // A closed Hire again request says so in its own marker: the bar is
+    // right on the first frame; the server's answer still follows.
+    _hireState = hireAgainStateFromAttributes(post.attributes);
     if (JobsService.hasKnownJobStatus(post.id)) {
       _jobStatus = JobsService.knownJobStatus(post.id);
       _jobStatusKnown = true;

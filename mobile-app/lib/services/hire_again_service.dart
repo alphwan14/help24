@@ -167,6 +167,22 @@ const String kHireAgainAttributeKey = '_hire_again';
 bool isHireAgainPost(Map<String, dynamic> attributes) =>
     attributes[kHireAgainAttributeKey] is Map;
 
+/// What the post itself already says about a Hire again request: a decline
+/// or a withdrawal is written into its marker (`closed`, backend
+/// jobs/hire-again.ts, the same field the server reads), so those two are
+/// known on the job screen's first frame instead of after the lifecycle call
+/// (seen on the S20+: a blank bar for ~4 s, then "They can't take this one").
+/// Null while the request is open: waiting vs accepted needs the server.
+HireAgainState? hireAgainStateFromAttributes(Map<String, dynamic> attributes) {
+  final marker = attributes[kHireAgainAttributeKey];
+  if (marker is! Map) return null;
+  return switch (marker['closed']) {
+    'declined' => HireAgainState.declined,
+    'withdrawn' => HireAgainState.withdrawn,
+    _ => null,
+  };
+}
+
 /// A refusal or failure. [userMessage] is set when the server said something
 /// a person can act on (already asked, not finished yet); the screen shows
 /// it as written. Otherwise the screen maps [cause] through ErrorMapper.

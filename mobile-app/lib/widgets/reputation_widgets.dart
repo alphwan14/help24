@@ -303,14 +303,12 @@ class _ReputationTrustBlockState extends State<ReputationTrustBlock> {
     );
   }
 
+  /// Still asking (rare: the lists that open a post warm its author first).
+  /// One blank line of the same type, not a grey bar that turns into text.
   Widget _loadingBars(Color muted) {
-    return Container(
-      width: 220,
-      height: 14,
-      decoration: BoxDecoration(
-        color: muted.withValues(alpha: 0.12),
-        borderRadius: AppRadius.smAll,
-      ),
+    return Text(
+      '\u00A0',
+      style: AppTypeScale.bodyS.copyWith(fontFamily: AppTypeScale.family),
     );
   }
 }
