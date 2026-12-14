@@ -31,9 +31,14 @@ class ZoomableImage extends StatefulWidget {
   /// inside a `Center`).
   final Widget child;
 
-  /// Called when the image goes from fitted to zoomed and back — not on every
-  /// frame. A parent that also reads drags (a gallery's page swipe, a viewer's
-  /// drag-to-dismiss) must stand down while zoomed, or it steals the pan.
+  /// Called with true when the parent must stand down, false when it may read
+  /// drags again; not on every frame. True while the image is zoomed AND from
+  /// the moment a second finger touches it: a parent that also reads drags (a
+  /// gallery's page swipe, a viewer's drag-to-dismiss) must stand down then,
+  /// or it steals the pan, or the pinch itself. Standing down only once
+  /// zoomed meant a pinch that starts at normal size was taken by the swipe
+  /// and never zoomed (owner report 2026-12-14: double-tap zoomed, two fingers
+  /// did not).
   final ValueChanged<bool>? onZoomChanged;
 
   final double maxScale;
@@ -57,6 +62,10 @@ class ZoomableImageState extends State<ZoomableImage>
   Offset _doubleTapAt = Offset.zero;
   bool _zoomed = false;
 
+  /// Fingers on the image right now, and what was last reported.
+  int _pointers = 0;
+  bool _reported = false;
+
   @override
   void initState() {
     super.initState();
@@ -76,15 +85,33 @@ class ZoomableImageState extends State<ZoomableImage>
   }
 
   void _reportZoom() {
-    final zoomed = _transform.value.getMaxScaleOnAxis() > 1.01;
-    if (zoomed == _zoomed) return;
-    _zoomed = zoomed;
-    widget.onZoomChanged?.call(zoomed);
+    _zoomed = _transform.value.getMaxScaleOnAxis() > 1.01;
+    _report();
+  }
+
+  /// Stand-down = zoomed, or two fingers down (a pinch is starting).
+  void _report() {
+    final standDown = _zoomed || _pointers >= 2;
+    if (standDown == _reported) return;
+    _reported = standDown;
+    widget.onZoomChanged?.call(standDown);
+  }
+
+  void _pointerDown(PointerDownEvent _) {
+    _pointers++;
+    _report();
+  }
+
+  void _pointerUp(PointerEvent _) {
+    if (_pointers > 0) _pointers--;
+    _report();
   }
 
   void _animateTo(Matrix4 target) {
-    _zoomAnimation = Matrix4Tween(begin: _transform.value, end: target)
-        .animate(CurvedAnimation(parent: _animation, curve: Curves.easeOutCubic));
+    _zoomAnimation = Matrix4Tween(
+      begin: _transform.value,
+      end: target,
+    ).animate(CurvedAnimation(parent: _animation, curve: Curves.easeOutCubic));
     _animation.forward(from: 0);
   }
 
@@ -92,7 +119,9 @@ class ZoomableImageState extends State<ZoomableImage>
   /// would. Used to finish a double-tap that began on a small preview.
   void zoomIn(Offset at) {
     if (_zoomed) return;
-    _animateTo(zoomAtPoint(at, widget.doubleTapScale.clamp(1.0, widget.maxScale)));
+    _animateTo(
+      zoomAtPoint(at, widget.doubleTapScale.clamp(1.0, widget.maxScale)),
+    );
   }
 
   /// Zooms toward the point touched rather than the centre — double-tapping a
@@ -109,14 +138,21 @@ class ZoomableImageState extends State<ZoomableImage>
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onDoubleTapDown: (d) => _doubleTapAt = d.localPosition,
-      onDoubleTap: _handleDoubleTap,
-      child: InteractiveViewer(
-        transformationController: _transform,
-        minScale: 1,
-        maxScale: widget.maxScale,
-        child: widget.child,
+    // A Listener sees every finger before any gesture wins, so the parent is
+    // told to stand down while the pinch can still be recognised.
+    return Listener(
+      onPointerDown: _pointerDown,
+      onPointerUp: _pointerUp,
+      onPointerCancel: _pointerUp,
+      child: GestureDetector(
+        onDoubleTapDown: (d) => _doubleTapAt = d.localPosition,
+        onDoubleTap: _handleDoubleTap,
+        child: InteractiveViewer(
+          transformationController: _transform,
+          minScale: 1,
+          maxScale: widget.maxScale,
+          child: widget.child,
+        ),
       ),
     );
   }
@@ -152,15 +188,19 @@ Offset previewPointInViewer({
 }) {
   final whole = Offset.zero & image;
   // Cover: which part of the image the preview shows, stretched over the box.
-  final shown = Alignment.center
-      .inscribe(applyBoxFit(BoxFit.cover, image, preview).source, whole);
+  final shown = Alignment.center.inscribe(
+    applyBoxFit(BoxFit.cover, image, preview).source,
+    whole,
+  );
   final pixel = Offset(
     shown.left + tap.dx / preview.width * shown.width,
     shown.top + tap.dy / preview.height * shown.height,
   );
   // Where the whole image sits in the viewer.
   final placed = Alignment.center.inscribe(
-      applyBoxFit(BoxFit.scaleDown, image, viewer).destination, Offset.zero & viewer);
+    applyBoxFit(BoxFit.scaleDown, image, viewer).destination,
+    Offset.zero & viewer,
+  );
   return Offset(
     placed.left + pixel.dx / image.width * placed.width,
     placed.top + pixel.dy / image.height * placed.height,
