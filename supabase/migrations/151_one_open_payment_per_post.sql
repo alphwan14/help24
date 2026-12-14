@@ -15,6 +15,11 @@
 --
 -- Checked before applying: no post has more than one pending/paid row
 -- (read-only query on production, 2026-12-14: 0 rows).
+--
+-- APPLIED to production 2026-12-14 (owner-approved) via
+-- `supabase db query --remote --yes --file`; index verified in pg_indexes;
+-- baseline.sql refreshed from the backup job's live-schema artifact
+-- (run 49262432350, the only drift was this index).
 
 create unique index if not exists transactions_one_open_per_post
   on public.transactions (post_id)
