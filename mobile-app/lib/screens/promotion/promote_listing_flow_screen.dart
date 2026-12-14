@@ -42,6 +42,15 @@ class _PromoteListingFlowScreenState extends State<PromoteListingFlowScreen> {
   String _payMessage = '';
   String? _campaignStatus;
   Timer? _pollTimer;
+
+  /// The campaign this checkout created, for "<post>:<package>". A retry
+  /// pays THIS campaign again instead of creating another: every retry used
+  /// to create a new campaign, which the server cannot see as a repeat, so a
+  /// prompt that was slow to arrive plus a retry could charge twice (audit
+  /// 2026-12-14). Per campaign, the server already refuses a second prompt
+  /// while one is pending.
+  String? _campaignId;
+  String? _campaignFor;
   int _polls = 0;
 
   /// Same served budget the escrow payment loop uses (defaults 24 × 5 s ≈ 2
@@ -119,18 +128,40 @@ class _PromoteListingFlowScreenState extends State<PromoteListingFlowScreen> {
       _payMessage = 'Setting up your promotion…';
     });
 
+    final checkoutKey = '${post.id}:${pkg.id}';
     try {
-      final campaign = await PromotionService.createCampaign(
-        userId: widget.uid,
-        postId: post.id,
-        packageId: pkg.id,
-      );
-      // The server's reply is Daraja's CustomerMessage ("Success. Request
-      // accepted for processing") — integrator text, so it is not shown.
-      await PromotionService.payCampaign(
-        campaignId: campaign.id,
-        userId: widget.uid,
-      );
+      final existing = _campaignFor == checkoutKey ? _campaignId : null;
+      final String campaignId;
+      if (existing != null) {
+        campaignId = existing;
+        // A retry: if the earlier prompt is still pending, or was paid after
+        // all, wait for it instead of asking the phone for the money again.
+        final status = await PromotionService.paymentStatus(campaignId: campaignId, userId: widget.uid)
+            .catchError((Object _) => const <String, dynamic>{});
+        final payment = status['payment_status']?.toString();
+        final campaignStatus = status['campaign_status']?.toString();
+        final alreadyMoving = payment == 'pending' ||
+            payment == 'paid' ||
+            (campaignStatus != null && campaignStatus != 'awaiting_payment');
+        if (!alreadyMoving) {
+          await PromotionService.payCampaign(campaignId: campaignId, userId: widget.uid);
+        }
+      } else {
+        final campaign = await PromotionService.createCampaign(
+          userId: widget.uid,
+          postId: post.id,
+          packageId: pkg.id,
+        );
+        _campaignId = campaign.id;
+        _campaignFor = checkoutKey;
+        campaignId = campaign.id;
+        // The server's reply is Daraja's CustomerMessage ("Success. Request
+        // accepted for processing") — integrator text, so it is not shown.
+        await PromotionService.payCampaign(
+          campaignId: campaignId,
+          userId: widget.uid,
+        );
+      }
       if (!mounted) return;
       setState(() {
         _phase = _PayPhase.awaitingPin;
@@ -147,7 +178,7 @@ class _PromoteListingFlowScreenState extends State<PromoteListingFlowScreen> {
       final tuning = _tuning;
       _pollTimer = Timer.periodic(
         tuning.pollInterval,
-        (_) => _poll(campaign.id, budget: tuning.pollBudget),
+        (_) => _poll(campaignId, budget: tuning.pollBudget),
       );
     } catch (e) {
       // A refusal ("Only open, visible listings can be promoted."), a Daraja

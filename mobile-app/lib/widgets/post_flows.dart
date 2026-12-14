@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../utils/one_at_a_time.dart';
 import '../models/moderation.dart';
 import '../models/post_model.dart';
 import '../providers/app_provider.dart';
@@ -189,7 +190,7 @@ Future<bool> confirmAndDeletePost(BuildContext context, PostModel post) async {
 /// `VoidCallback`, so an escaping exception would be discarded unseen.
 Future<void> openPrivateChat(BuildContext context, PostModel post) async {
   try {
-    await _openPrivateChat(context, post);
+    await OneAtATime.run('chat:${post.id}', () => _openPrivateChat(context, post));
   } catch (e) {
     if (!context.mounted) {
       debugPrint('[POST_FLOWS] open chat failed after unmount: $e');
@@ -278,9 +279,13 @@ void openListingManagement(BuildContext context, PostModel post) =>
 /// returned Future is discarded by the framework and any throw becomes an
 /// unhandled async error — invisible. The whole body is therefore wrapped: an
 /// exception on the way to the modal is reported, never dropped.
+///
+/// One apply flow per listing at a time ([OneAtATime]): its checks wait on
+/// the network before the sheet opens, so taps on a slow connection used to
+/// stack one sheet each (audit 2026-12-14).
 Future<void> applyToListing(BuildContext context, PostModel post) async {
   try {
-    await _applyToListing(context, post);
+    await OneAtATime.run('apply:${post.id}', () => _applyToListing(context, post));
   } catch (e) {
     if (!context.mounted) {
       debugPrint('[POST_FLOWS] apply flow failed after unmount: $e');

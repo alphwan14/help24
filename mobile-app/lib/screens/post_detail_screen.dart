@@ -24,6 +24,7 @@ import '../theme/tokens.dart';
 import '../utils/action_feedback.dart';
 import '../utils/error_mapper.dart';
 import '../utils/avatar_images.dart';
+import '../utils/one_at_a_time.dart';
 import '../utils/payment_copy.dart';
 import '../utils/phone_utils.dart';
 import '../utils/post_ownership.dart';
@@ -641,10 +642,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
             isDark: isDark,
             onScrim: hasImages,
             color: AppTheme.errorRed,
-            onTap: () async {
+            // One delete at a time: the button stayed live while it ran.
+            onTap: () => OneAtATime.run('delete-post:${post.id}', () async {
               final deleted = await confirmAndDeletePost(context, post);
               if (deleted && context.mounted) Navigator.pop(context);
-            },
+            }),
           ),
         const SizedBox(width: 8),
       ],
@@ -1488,7 +1490,12 @@ class _TypeSwitchRowState extends State<_TypeSwitchRow> {
   String get _action =>
       widget.to == PostType.offer ? 'Change to an offer' : 'Change to a request';
 
-  Future<void> _confirmAndChange() async {
+  /// One change at a time ([OneAtATime]); `_busy` is only set after the
+  /// vetting check, which waits on the network (audit 2026-12-14).
+  Future<void> _confirmAndChange() =>
+      OneAtATime.run('post-type:${widget.post.id}', _confirmAndChangeOnce);
+
+  Future<void> _confirmAndChangeOnce() async {
     final toOffer = widget.to == PostType.offer;
     final confirmed = await showDialog<bool>(
       context: context,

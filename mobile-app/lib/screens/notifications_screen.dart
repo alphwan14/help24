@@ -7,12 +7,11 @@ import '../models/post_model.dart';
 import '../providers/connectivity_provider.dart';
 import '../services/chat_service_supabase.dart';
 import '../services/notification_store.dart';
-import '../services/post_service.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
-import '../utils/avatar_images.dart';
 import '../utils/notification_sections.dart';
+import '../utils/one_at_a_time.dart';
 import '../widgets/loading_empty_offline.dart';
 import '../utils/time_utils.dart';
 import 'account_status_screen.dart';
@@ -26,7 +25,7 @@ import 'provider/verification_screen.dart';
 import 'review_submission_screen.dart';
 import 'support_thread_screen.dart';
 import 'messages_screen.dart';
-import 'post_detail_screen.dart';
+import 'post_by_id_screen.dart';
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
@@ -94,7 +93,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     // Read immediately and locally — the user has plainly seen it, and waiting
     // for a round trip to reflect that is how a register comes to feel laggy.
     unawaited(_store.markRead(n.id));
-    if (mounted) await _navigate(n);
+    // One open at a time from this list, held until the screen it opened is
+    // closed: extra taps while a slow network catches up do nothing (they
+    // used to push one copy of the page each, owner report 2026-12-14).
+    if (mounted) await OneAtATime.run('notifications:open', () => _navigate(n));
   }
 
   @override
@@ -539,19 +541,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     ));
   }
 
-  Future<void> _openListing(String postId) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final post = await PostService.getPostById(postId).catchError((Object _) => null);
-    if (!mounted) return;
-    if (post == null) {
-      messenger.showSnackBar(const SnackBar(content: Text('This request is no longer available.')));
-      return;
-    }
-    // Opened from a notification, so the feed never warmed the author's face.
-    await warmSmallAvatar(post.authorAvatar);
-    if (!mounted) return;
-    await _push(PostDetailScreen(post: post));
-  }
+  /// Opens on the tap and loads there (PostByIdScreen), instead of fetching
+  /// first with nothing on screen to show the tap had worked.
+  Future<void> _openListing(String postId) => _push(PostByIdScreen(postId: postId));
 
   void _openMessages() {
     if (!mounted) return;

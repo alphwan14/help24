@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../utils/one_at_a_time.dart';
 import '../models/remote_config.dart';
 import '../services/mpesa_service.dart';
 import '../services/remote_config_service.dart';
@@ -191,7 +192,14 @@ class _PaymentScreenState extends State<PaymentScreen>
 
   // ─── Main flow ─────────────────────────────────────────────────────────────
 
-  Future<void> _submit() async {
+  /// One payment start per job at a time, app-wide ([OneAtATime]): this
+  /// screen already swaps the button out before its first await, and the key
+  /// also stops a second payment screen for the same job (stacked by a double
+  /// tap elsewhere) from starting a second M-Pesa prompt. The server refuses
+  /// a second open payment per job as well (migration 151).
+  Future<void> _submit() => OneAtATime.run('pay:${widget.postId}', _submitOnce);
+
+  Future<void> _submitOnce() async {
     // Kill switch. Fail-OPEN by construction: this is false only when a fetched
     // config explicitly says payments are off, so an unreachable backend or a
     // fresh install can never disable commerce. The check sits here rather than

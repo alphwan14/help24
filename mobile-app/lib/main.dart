@@ -25,9 +25,8 @@ import 'screens/support_thread_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/messages_screen.dart';
 import 'screens/notifications_screen.dart';
-import 'screens/post_detail_screen.dart';
+import 'screens/post_by_id_screen.dart';
 import 'services/profile_snapshot_cache.dart';
-import 'services/post_service.dart';
 import 'services/agent_code_service.dart';
 import 'services/app_updater.dart';
 import 'services/provider_card_link.dart';
@@ -58,8 +57,8 @@ import 'services/support_photo_cache.dart';
 import 'services/terms_acceptance.dart';
 import 'screens/terms_acceptance_screen.dart';
 import 'theme/app_theme.dart';
-import 'utils/avatar_images.dart';
 import 'utils/error_mapper.dart';
+import 'utils/one_at_a_time.dart';
 import 'utils/plain_copy.dart';
 import 'theme/system_bars.dart';
 import 'widgets/launch_splash.dart';
@@ -500,7 +499,26 @@ class _Help24AppState extends State<Help24App> with WidgetsBindingObserver {
   }
 
   /// Centralized deep-link router. Every notification type maps to a specific screen.
+  /// One notification open at a time (push, banner or the bell share the
+  /// key), held until the opened screen is closed: taps that pile up on a
+  /// slow network do nothing instead of each pushing a copy (owner report
+  /// 2026-12-14, utils/one_at_a_time.dart).
   Future<void> _routeNotification(
+    BuildContext context, {
+    required String type,
+    String? chatId,
+    String? postId,
+    required Map<String, dynamic> data,
+  }) =>
+      OneAtATime.run('notifications:open', () => _routeNotificationNow(
+            context,
+            type: type,
+            chatId: chatId,
+            postId: postId,
+            data: data,
+          ));
+
+  Future<void> _routeNotificationNow(
     BuildContext context, {
     required String type,
     String? chatId,
@@ -650,19 +668,13 @@ class _Help24AppState extends State<Help24App> with WidgetsBindingObserver {
 
   /// Open a listing on the same detail screen Discover uses. The navigator is
   /// taken before the fetch: `context` is not safe to use after an await.
+  /// Opens on the tap and loads there (PostByIdScreen warms the author's face
+  /// too), instead of fetching first with nothing on screen; a post that is
+  /// gone says so in place.
   Future<void> _openPost(BuildContext context, {required String postId}) async {
     debugPrint('[NAV][OPEN_POST] postId=$postId');
-    final navigator = Navigator.of(context);
-    final post = await PostService.getPostById(postId).catchError((Object _) => null);
-    if (post == null) {
-      if (context.mounted) _openNotificationsScreen(context);
-      return;
-    }
-    // Not from the feed, so nothing warmed the author's face: decode it first
-    // (a few ms when it is on disk, never more than 350 ms) so the job opens
-    // with it rather than initials that turn into a photo.
-    await warmSmallAvatar(post.authorAvatar);
-    await navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)));
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => PostByIdScreen(postId: postId)));
   }
 
   /// Open the unified Job Lifecycle Detail screen (the destination for all

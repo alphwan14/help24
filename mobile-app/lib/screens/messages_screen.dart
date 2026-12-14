@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../utils/one_at_a_time.dart';
 import 'package:flutter/rendering.dart' show RenderSliverMultiBoxAdaptor;
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart' show Geolocator;
@@ -1776,7 +1777,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   /// Creates the chat DB row on first send (lazy creation).
   /// Returns true when _chatId is ready to use, false on failure.
-  Future<bool> _ensureChatCreated() async {
+  ///
+  /// Two messages sent quickly into a new chat used to run two creations at
+  /// once (each saw no chat yet), which could make two chats for one pair:
+  /// every caller now shares the one creation in flight.
+  Future<bool> _ensureChatCreated() {
+    if (_chatId.isNotEmpty) return Future.value(true);
+    return _creatingChat ??= _createChatRow().whenComplete(() => _creatingChat = null);
+  }
+
+  Future<bool>? _creatingChat;
+
+  Future<bool> _createChatRow() async {
     if (_chatId.isNotEmpty) return true;
     final user2Id = widget.conversation.participantId;
     if (user2Id.isEmpty) return false;
@@ -3306,9 +3318,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   /// The bar's button. Every route refreshes the bar on return.
+  ///
+  /// One action at a time for this job, held while the screen it opened is
+  /// up: on a slow network a second tap on Pay or "I've arrived" used to
+  /// stack a second payment screen or send the message twice (audit
+  /// 2026-12-14).
   Future<void> _onJobAction(ChatJobBarState state) async {
     final postId = _postId;
     if (postId == null || postId.isEmpty) return;
+    await OneAtATime.run('job-action:$postId', () => _onJobActionOnce(state, postId));
+  }
+
+  Future<void> _onJobActionOnce(ChatJobBarState state, String postId) async {
     final title = state.title;
     final me = widget.currentUserId;
     switch (state.action) {

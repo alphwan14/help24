@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/one_at_a_time.dart';
 import '../../theme/app_icons.dart';
 
 import '../../models/payout_models.dart';
@@ -171,7 +172,12 @@ class _PayoutDestinationsScreenState extends State<PayoutDestinationsScreen> {
     await _load();
   }
 
-  Future<void> _setDefault(PayoutDestination destination) async {
+  /// One payout change at a time per number ([OneAtATime]): the buttons
+  /// stayed live while the request was in flight (audit 2026-12-14).
+  Future<void> _setDefault(PayoutDestination destination) =>
+      OneAtATime.run('payout:${destination.id}', () => _setDefaultOnce(destination));
+
+  Future<void> _setDefaultOnce(PayoutDestination destination) async {
     final changed = await ActionFeedback.run(
       context,
       () async {
@@ -183,7 +189,10 @@ class _PayoutDestinationsScreenState extends State<PayoutDestinationsScreen> {
     if (changed && mounted) await _load();
   }
 
-  Future<void> _retire(PayoutDestination destination) async {
+  Future<void> _retire(PayoutDestination destination) =>
+      OneAtATime.run('payout:${destination.id}', () => _retireOnce(destination));
+
+  Future<void> _retireOnce(PayoutDestination destination) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(

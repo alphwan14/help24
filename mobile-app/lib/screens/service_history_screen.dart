@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import '../utils/one_at_a_time.dart';
+import 'post_by_id_screen.dart';
 import '../theme/app_icons.dart';
 
 import '../models/service_record.dart';
-import '../services/post_service.dart';
 import '../services/service_records_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
@@ -11,7 +12,6 @@ import '../utils/format_utils.dart';
 import '../utils/time_utils.dart';
 import '../widgets/loading_empty_offline.dart';
 import 'job_lifecycle_screen.dart';
-import 'post_detail_screen.dart';
 import 'receipt_screen.dart';
 
 /// Profile → Service History.
@@ -271,16 +271,20 @@ class _ServiceRecordCard extends StatelessWidget {
   /// A Hire again request nobody has answered is not a job yet: it opens on
   /// the job screen, where the provider accepts or declines and the customer
   /// can withdraw. Everything else opens its lifecycle, as before.
-  Future<void> _open(BuildContext context) async {
-    final navigator = Navigator.of(context);
-    if (record.awaitingHireAgainAnswer) {
-      final post = await PostService.getPostById(record.postId).catchError((Object _) => null);
-      if (post != null) {
-        await navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)));
-        onChanged();
-        return;
-      }
-    }
+  ///
+  /// One at a time ([OneAtATime]); the request opens on the tap and loads
+  /// there (PostByIdScreen).
+  Future<void> _open(BuildContext context) => OneAtATime.run('open-post:${record.postId}', () async {
+        final navigator = Navigator.of(context);
+        if (record.awaitingHireAgainAnswer) {
+          await navigator.push(MaterialPageRoute<void>(builder: (_) => PostByIdScreen(postId: record.postId)));
+          onChanged();
+          return;
+        }
+        await _openLifecycle(navigator);
+      });
+
+  Future<void> _openLifecycle(NavigatorState navigator) async {
     await navigator.push(
       MaterialPageRoute<void>(
         builder: (_) => JobLifecycleScreen(postId: record.postId, postTitle: record.title),
