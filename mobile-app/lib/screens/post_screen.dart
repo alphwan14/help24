@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../utils/one_at_a_time.dart';
 import 'package:provider/provider.dart';
 import '../theme/app_icons.dart';
 import 'package:image_picker/image_picker.dart';
@@ -2289,7 +2290,13 @@ class _PostScreenState extends State<PostScreen> {
     Navigator.of(context).pop(true);
   }
 
-  Future<void> _submitPost() async {
+  /// One submission at a time. `_isSubmitting` is only set after the vetting
+  /// check below, which waits on the network, so two quick taps on Post used
+  /// to pass it and create the listing twice (audit 2026-12-14). The key is
+  /// taken before anything is awaited.
+  Future<void> _submitPost() => OneAtATime.run('post:submit', _submitPostOnce);
+
+  Future<void> _submitPostOnce() async {
     if (_isSubmitting) return;
 
     // Offering care or in-home work needs an ID check or a Care check

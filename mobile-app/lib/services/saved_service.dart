@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/post_model.dart';
 import 'interaction_tracker.dart';
 import 'post_service.dart';
+import '../utils/one_at_a_time.dart';
 
 /// A saved provider row for the shortlist (joined from public_profiles).
 class SavedProvider {
@@ -114,7 +115,16 @@ class SavedService extends ChangeNotifier {
   Future<bool> toggleProvider(String userId, String providerId) =>
       _toggle(userId, 'provider', providerId, _providerIds);
 
+  /// One write per item at a time ([OneAtATime]): a save and an unsave sent
+  /// together on a slow network could reach the server in either order and
+  /// leave it disagreeing with the screen (audit 2026-12-14). A tap while the
+  /// item's write is in flight is ignored; the bookmark already shows it.
   Future<bool> _toggle(
+          String userId, String itemType, String itemId, Set<String> ids) async =>
+      await OneAtATime.run('saved:$itemType:$itemId', () => _toggleOnce(userId, itemType, itemId, ids)) ??
+      true;
+
+  Future<bool> _toggleOnce(
       String userId, String itemType, String itemId, Set<String> ids) async {
     if (userId.isEmpty || itemId.isEmpty) return false;
     final wasSaved = ids.contains(itemId);

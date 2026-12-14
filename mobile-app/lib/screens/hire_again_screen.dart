@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/one_at_a_time.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -161,12 +162,13 @@ class _HireAgainScreenState extends State<HireAgainScreen> {
     }
   }
 
-  Future<void> _openPending(String postId) async {
-    final navigator = Navigator.of(context);
-    final post = await PostService.getPostById(postId).catchError((Object _) => null);
-    if (post == null) return;
-    navigator.pop(post);
-  }
+  /// One at a time: two taps used to pop this form AND the screen under it.
+  Future<void> _openPending(String postId) => OneAtATime.run('open-post:$postId', () async {
+        final navigator = Navigator.of(context);
+        final post = await PostService.getPostById(postId).catchError((Object _) => null);
+        if (post == null || !mounted) return;
+        navigator.pop(post);
+      });
 
   @override
   Widget build(BuildContext context) {

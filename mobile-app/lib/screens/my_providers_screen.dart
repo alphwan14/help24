@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import '../utils/one_at_a_time.dart';
+import 'post_by_id_screen.dart';
 
 import '../services/hire_again_service.dart';
-import '../services/post_service.dart';
 import '../services/saved_service.dart';
 import '../theme/app_icons.dart';
 import '../theme/app_theme.dart';
@@ -14,7 +15,6 @@ import '../utils/time_utils.dart';
 import '../widgets/loading_empty_offline.dart';
 import '../widgets/post_flows.dart';
 import 'hire_again_screen.dart';
-import 'post_detail_screen.dart';
 import 'provider_profile_screen.dart';
 
 /// Activity → Providers: the customer's people.
@@ -98,16 +98,14 @@ class _MyProvidersScreenState extends State<MyProvidersScreen> {
   }
 
   /// The form, then the job it made; refreshed when the person is back here.
-  Future<void> _hireAgain(String providerId) async {
-    await openHireAgain(context, providerId: providerId);
-    if (mounted) _load();
-  }
+  Future<void> _hireAgain(String providerId) => OneAtATime.run('hire-again:$providerId', () async {
+        await openHireAgain(context, providerId: providerId);
+        if (mounted) _load();
+      });
 
-  Future<void> _openPending(String postId) async {
-    final post = await PostService.getPostById(postId).catchError((Object _) => null);
-    if (post == null || !mounted) return;
-    await _open(PostDetailScreen(post: post));
-  }
+  /// Opens on the tap and loads there; one at a time.
+  Future<void> _openPending(String postId) =>
+      OneAtATime.run('open-post:$postId', () => _open(PostByIdScreen(postId: postId)));
 
   @override
   Widget build(BuildContext context) {

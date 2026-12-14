@@ -1,4 +1,4 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { ConflictException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 
 export interface Transaction {
@@ -44,6 +44,12 @@ export class TransactionsService {
       .select()
       .single();
 
+    // Migration 151: one open (pending/paid) payment per post. Two pay
+    // requests racing past initiatePayment's existing check land here; the
+    // second is refused exactly as the check would have refused it.
+    if (error?.code === '23505') {
+      throw new ConflictException('A payment is already in progress for this service.');
+    }
     if (error || !tx) {
       throw new InternalServerErrorException(
         `Failed to create transaction: ${error?.message}`,

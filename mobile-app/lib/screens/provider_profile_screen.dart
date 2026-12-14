@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../utils/one_at_a_time.dart';
+import 'post_by_id_screen.dart';
 import 'package:provider/provider.dart';
 
 import '../models/post_model.dart' show Conversation;
@@ -9,7 +11,6 @@ import '../models/user_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/connectivity_provider.dart' show NetworkHealth;
 import '../services/hire_again_service.dart';
-import '../services/post_service.dart';
 import '../services/reputation_service.dart';
 import '../services/saved_service.dart';
 import '../services/user_profile_service.dart';
@@ -26,7 +27,6 @@ import '../widgets/profile_widgets.dart';
 import '../widgets/reputation_widgets.dart';
 import 'hire_again_screen.dart';
 import 'messages_screen.dart';
-import 'post_detail_screen.dart';
 
 /// The public provider profile — the destination "View Profile" never had.
 ///
@@ -123,20 +123,20 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
     }
   }
 
-  Future<void> _hireAgain() async {
+  Future<void> _hireAgain() => OneAtATime.run('hire-again:${widget.providerId}', _hireAgainOnce);
+
+  /// One at a time ([OneAtATime]): a second tap while this is open does nothing.
+  Future<void> _hireAgainOnce() async {
     final options = _hireOptions;
     if (options == null) return;
     final navigator = Navigator.of(context);
     // Already asked: open that request, where it can be followed or withdrawn.
+    // It opens on the tap and loads there (PostByIdScreen).
     final pending = options.pendingPostId;
-    final post = pending == null
-        ? null
-        : await PostService.getPostById(pending).catchError((Object _) => null);
-    if (!mounted) return;
-    final Future<void> done = post != null
-        ? navigator.push(MaterialPageRoute<void>(builder: (_) => PostDetailScreen(post: post)))
+    final Future<void> done = pending != null
+        ? navigator.push(MaterialPageRoute<void>(builder: (_) => PostByIdScreen(postId: pending)))
         : openHireAgain(context, providerId: widget.providerId, options: options);
-    done.then((_) async {
+    await done.then((_) async {
       // A request sent, withdrawn or answered there: ask again so the bar
       // says what is true now ("Request sent" or "Hire again").
       if (!mounted) return;

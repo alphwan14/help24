@@ -204,7 +204,16 @@ void main() {
 
   group('the request being posted', () {
     final composer = File('lib/screens/post_screen.dart').readAsStringSync();
-    final submit = composer.substring(composer.indexOf('Future<void> _submitPost() async {'));
+    // The body moved into _submitPostOnce when submission became one-at-a-time
+    // (utils/one_at_a_time.dart, owner report 2026-12-14).
+    final submit = composer.substring(composer.indexOf('Future<void> _submitPostOnce() async {'));
+
+    test('two quick taps on Post send one listing', () {
+      expect(
+        composer.contains("Future<void> _submitPost() => OneAtATime.run('post:submit', _submitPostOnce);"),
+        isTrue,
+      );
+    });
 
     test('lays the finding-help card over the form at the tap, not after the server', () {
       expect(composer.contains('FindingHelpView('), isTrue);

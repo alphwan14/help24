@@ -7808,6 +7808,10 @@ CREATE INDEX "support_conversations_unread_idx" ON "public"."support_conversatio
 
 
 
+CREATE UNIQUE INDEX "transactions_one_open_per_post" ON "public"."transactions" USING "btree" ("post_id") WHERE ("status" = ANY (ARRAY['pending'::"text", 'paid'::"text"]));
+
+
+
 CREATE INDEX "transactions_payout_destination_idx" ON "public"."transactions" USING "btree" ("payout_destination_id") WHERE ("payout_destination_id" IS NOT NULL);
 
 
