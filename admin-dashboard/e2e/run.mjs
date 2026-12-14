@@ -1452,6 +1452,164 @@ try {
   const idled = await waitFor(`location.search.includes("error=signed-out-idle") && ${bodyHas("30 minutes without activity")}`, "idle sign-out", 30000).then(() => true, () => false);
   check("session limits: 30 minutes without activity signs the console out, and says why", idled);
   check("session limits: …ending the Supabase session too", (await sessionCookies()).length === 0);
+  /* ════════════════════════════════════════════════════════════════════ */
+  section("installed on a phone");
+  const fireInstall = `(() => { const e = new Event("beforeinstallprompt", { cancelable: true }); e.prompt = () => { window.__installPrompted = true; return Promise.resolve(); }; e.userChoice = Promise.resolve({ outcome: "accepted" }); window.dispatchEvent(e); return true; })()`;
+  const loginHydrated = `(() => { const el = document.querySelector("input[type=email]"); return !!el && Object.keys(el).some((k) => k.startsWith("__reactProps")); })()`;
+  const appCookieHeader = async () => (await pg.cookies(APP)).map((c) => `${c.name}=${c.value}`).join("; ");
+  const navigatedTo = (since, path) => pg.requests.slice(since).some((r) => r.method === "GET" && r.url.startsWith(`${APP}${path}`));
+  const posted = (since, path) => pg.requests.slice(since).some((r) => r.method === "POST" && r.url === `${APP}${path}`);
+
+  // The install offer: phones only. Chrome's own announcement is held back
+  // here (this browser sends one whenever it likes), so each check decides
+  // whether there is one: the synthetic event below.
+  const { identifier: noRealPromptScript } = await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `addEventListener("beforeinstallprompt", (e) => { if (e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);`,
+  });
+  await pg.clearCookies();
+  await goto(`${APP}/login`);
+  await evaluate(`localStorage.removeItem("h24_install_dismissed_at"), true`);
+  await waitFor(loginHydrated, "login hydrated");
+  await evaluate(fireInstall);
+  await sleep(2200);
+  check("install: never offered on a laptop or desktop", !(await evaluate(bodyHas("Install Help24 Admin"))));
+
+  await send("Emulation.setUserAgentOverride", {
+    userAgent: "Mozilla/5.0 (Linux; Android 14; SM-G986B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+    userAgentMetadata: { platform: "Android", platformVersion: "14", architecture: "", model: "SM-G986B", mobile: true, brands: [{ brand: "Chromium", version: "131" }] },
+  });
+  await send("Emulation.setDeviceMetricsOverride", { width: 412, height: 915, deviceScaleFactor: 2, mobile: true });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await goto(`${APP}/login`);
+  await waitFor(loginHydrated, "login hydrated on a phone");
+  // Chrome often withholds its install announcement (and other browsers never
+  // send one): the banner then says where the browser keeps it.
+  check("install: with no announcement from the browser, it says where the menu keeps it",
+    await waitFor(bodyHas("From the browser menu, add it to your Home screen."), "manual install line", 10000).then(() => true, () => false));
+  await goto(`${APP}/login`);
+  await waitFor(loginHydrated, "login hydrated on a phone, again");
+  await evaluate(fireInstall);
+  const offered = await waitFor(bodyHas("Install Help24 Admin"), "install offer", 10000).then(() => true, () => false);
+  check("install: offered on a phone, once the page has settled", offered);
+  await sleep(400);
+  await shot("15-install-offer-phone.png");
+  await clickText("Install");
+  check("install: one tap opens the phone's own install prompt", await waitFor("window.__installPrompted === true", "install prompt", 5000).then(() => true, () => false));
+  check("install: …and the offer goes away", await waitFor(`!(${bodyHas("Install Help24 Admin")})`, "offer gone", 5000).then(() => true, () => false));
+  await goto(`${APP}/login`);
+  await waitFor(loginHydrated, "login hydrated again");
+  await evaluate(fireInstall);
+  await waitFor(bodyHas("Install Help24 Admin"), "install offer again", 10000);
+  await clickText("Not now");
+  await waitFor(`!(${bodyHas("Install Help24 Admin")})`, "offer dismissed", 5000);
+  await goto(`${APP}/login`);
+  await waitFor(loginHydrated, "login hydrated after Not now");
+  await evaluate(fireInstall);
+  await sleep(2200);
+  check("install: \"Not now\" keeps it away", !(await evaluate(bodyHas("Install Help24 Admin"))));
+
+  // Opened from the home screen, with a fingerprint the virtual authenticator supplies.
+  const { identifier: standaloneScript } = await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `(() => { const real = window.matchMedia.bind(window); window.matchMedia = (q) => /display-mode:\\s*standalone/.test(q) ? { matches: true, media: q, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } } : real(q); })();`,
+  });
+  await send("WebAuthn.enable", { enableUI: false });
+  const { authenticatorId } = await send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  await pg.clearCookies();
+  fake.ageNextSession(40 * 60);
+  await goto(`${APP}/login`);
+  await evaluate(`localStorage.setItem("h24_admin_active_at", String(Date.now())), localStorage.removeItem("h24_stay_signed_in_dismissed_at"), true`);
+  await signIn(ZURI, ZURI_PW);
+  await waitFor(`location.pathname.startsWith("/dashboard")`, "installed sign-in lands", 30000);
+  const stayOffer = await waitFor(bodyHas("Stay signed in on this phone"), "stay-signed-in offer", 15000).then(() => true, () => false);
+  check("installed: offers to stay signed in with the phone's fingerprint or face", stayOffer);
+  check("installed: no install offer inside the installed app", !(await evaluate(bodyHas("Install Help24 Admin"))));
+  await sleep(400);
+  await shot("16-stay-signed-in-offer.png");
+  await clickText("Turn on");
+  check("installed: turning it on saves a passkey and says so", await waitFor(bodyHas("Done. This phone stays signed in."), "trusted", 15000).then(() => true, () => false));
+  const deviceCookie = await pg.cookie(APP, "h24_device");
+  const unlockCookie = await pg.cookie(APP, "h24_unlock");
+  check("installed: the trust is httpOnly cookies the page itself cannot read",
+    !!deviceCookie?.httpOnly && !!unlockCookie?.httpOnly && !(await evaluate(`document.cookie.includes("h24_")`)));
+
+  // Hours away from the app: the console is locked, not signed out.
+  await send("Network.deleteCookies", { name: "h24_unlock", url: APP });
+  const locked = await fetch(`${APP}/dashboard/payments`, { redirect: "manual", headers: { cookie: await appCookieHeader() } });
+  check("locked: hours later a console page answers with the lock screen, never the page",
+    locked.status >= 300 && locked.status < 400 && (locked.headers.get("location") ?? "").includes("/unlock?next=%2Fdashboard%2Fpayments"), `${locked.status} ${locked.headers.get("location")}`);
+  const forgedUnlock = await fetch(`${APP}/api/device/unlock`, { method: "POST", headers: { cookie: await appCookieHeader(), "content-type": "application/json" }, body: JSON.stringify({ id: "x", rawId: "x", type: "public-key", response: {} }) });
+  check("locked: a made-up unlock is refused", forgedUnlock.status >= 400, String(forgedUnlock.status));
+  const forgedDevice = deviceCookie.value.replace(/^[^.]+/, Buffer.from(JSON.stringify({ v: 1, s: "someone-else", c: "c", k: "k", t: 1 })).toString("base64url"));
+  const forgedRes = await fetch(`${APP}/api/device/unlock-options`, { method: "POST", headers: { cookie: (await appCookieHeader()).replace(deviceCookie.value, forgedDevice) } });
+  check("locked: a device cookie that was tampered with is not trusted", forgedRes.status === 403, String(forgedRes.status));
+
+  let pmark = pg.requests.length;
+  await goto(`${APP}/dashboard/payments`);
+  const reopened = await waitFor(`location.pathname === "/dashboard/payments" && !location.search.includes("error")`, "unlocked back to payments", 30000).then(() => true, () => false);
+  check("locked: opening the app shows the lock, the fingerprint opens it, and it lands where it was going",
+    reopened && navigatedTo(pmark, "/unlock?next=") && posted(pmark, "/api/device/unlock"));
+  check("locked: …without signing in again (the sign-in and the admin key are both there)",
+    (await sessionCookies()).length > 0 && !!(await pg.cookie(APP, "h24_admin_token")) && !navigatedTo(pmark, "/login"));
+
+  // 30 idle minutes in an open app lock it too.
+  pmark = pg.requests.length;
+  await evaluate(`localStorage.setItem("h24_admin_active_at", String(Date.now() - 35 * 60e3)), true`);
+  await goto(`${APP}/dashboard/overview`);
+  // The page opens, sees the stale activity time, locks, and is unlocked again.
+  for (const t0 = Date.now(); !posted(pmark, "/api/device/unlock") && Date.now() - t0 < 30000; ) await sleep(150);
+  const idleLocked = await waitFor(`location.pathname === "/dashboard/overview"`, "back after the idle lock", 30000).then(() => true, () => false);
+  check("idle: 30 minutes without activity locks the installed app instead of signing out",
+    idleLocked && posted(pmark, "/api/device/lock") && navigatedTo(pmark, "/unlock?next=") && !navigatedTo(pmark, "/login") && (await sessionCookies()).length > 0);
+
+  // Signing out keeps the phone trusted; the next password sign-in goes straight in.
+  await openRail();
+  await clickText("Sign out", "nav button");
+  await waitFor(pathIs("/login"), "signed out of the trusted phone");
+  check("sign out: the unlock goes, the phone's passkey stays", !(await pg.cookie(APP, "h24_unlock")) && !!(await pg.cookie(APP, "h24_device")));
+  pmark = pg.requests.length;
+  await evaluate(`localStorage.setItem("h24_admin_active_at", String(Date.now())), true`);
+  await signIn(ZURI, ZURI_PW);
+  await waitFor(`location.pathname.startsWith("/dashboard")`, "trusted sign-in lands", 30000);
+  await sleep(2500);
+  check("sign in: no fingerprint asked straight after a password, and no second offer",
+    !navigatedTo(pmark, "/unlock") && !(await evaluate(bodyHas("Stay signed in on this phone"))));
+
+  // Once a month the phone asks for a full sign-in.
+  await openRail();
+  await clickText("Sign out", "nav button");
+  await waitFor(pathIs("/login"), "signed out before the 30-day check");
+  fake.ageNextSession(31 * 24 * 3600);
+  await signIn(ZURI, ZURI_PW);
+  check("30 days: a trusted phone asks for a full sign-in once a month, and says why",
+    await waitFor(`location.search.includes("error=session-limit-trusted") && ${bodyHas("once a month")}`, "30-day limit", 30000).then(() => true, () => false));
+
+  // "Sign in another way" forgets the phone, so a deleted passkey can never trap anyone.
+  const { identifier: noPasskeyScript } = await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `navigator.credentials.get = () => Promise.reject(new DOMException("closed", "NotAllowedError"));`,
+  });
+  // A sign-in 40 minutes old on a trusted phone is locked: the lock screen,
+  // where this phone's passkey is (in this test) not available.
+  fake.ageNextSession(40 * 60);
+  await signIn(ZURI, ZURI_PW);
+  await waitFor(`location.pathname === "/unlock" && ${bodyHas("Sign in another way")}`, "lock screen", 30000);
+  await sleep(400);
+  await shot("17-unlock-screen.png");
+  await clickText("Sign in another way");
+  await waitFor(pathIs("/login"), "signed in another way");
+  check("lock screen: \"Sign in another way\" signs out and stops trusting the phone",
+    !(await pg.cookie(APP, "h24_device")) && (await sessionCookies()).length === 0);
+
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: noPasskeyScript });
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: noRealPromptScript });
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: standaloneScript });
+  await send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+  await send("WebAuthn.disable");
+  await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await send("Emulation.clearDeviceMetricsOverride");
+  await send("Emulation.setUserAgentOverride", { userAgent: "" });
+
 
   const thrown = pg.exceptions.filter((e) => !/overview|recharts/i.test(e));
   check("no uncaught browser exceptions", thrown.length === 0, thrown.slice(0, 3).join(" || "));

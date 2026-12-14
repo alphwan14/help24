@@ -4,7 +4,9 @@ import { resolveAdminAccess, resolveAdminIdentity, type AccessDenial } from "@/l
 import { DASHBOARD_HOME } from "@/lib/routes";
 import { isPartnerHost } from "@/lib/partners/hosts";
 import { resolvePartnerAccess } from "@/lib/partners/access";
-import { pastAbsoluteLimit, signedInAt } from "@/lib/session-limits";
+import { signedInAt } from "@/lib/session-limits";
+import { decideSession, safeNext, type SessionVerdict } from "@/lib/device-trust-policy";
+import { DEVICE_COOKIE, UNLOCK_COOKIE, UNLOCK_COOKIE_MAX_AGE, cookieOptions, readDevice, readUnlock, writeUnlock } from "@/lib/device-trust";
 
 /**
  * The partner portal (partners.help24.co.ke) — the same app, a different
@@ -42,7 +44,13 @@ async function partnerMiddleware(request: NextRequest): Promise<NextResponse> {
 
 /** What the admin gate below has always covered; everything else passes. */
 function isAdminGated(pathname: string): boolean {
-  return pathname === "/login" || pathname === "/accept-invite" || pathname === "/dashboard" || pathname.startsWith("/dashboard/");
+  return (
+    pathname === "/login" ||
+    pathname === "/unlock" ||
+    pathname === "/accept-invite" ||
+    pathname === "/dashboard" ||
+    pathname.startsWith("/dashboard/")
+  );
 }
 
 /** The ?error= the login page explains for each refusal (app/login/page.tsx). */
@@ -69,11 +77,6 @@ function withTiming<T extends NextResponse>(res: T, t: { start: number; auth?: n
   return res;
 }
 
-/**
- * The 12-hour limit (lib/session-limits.ts): past it, end this browser's
- * Supabase session and the console's admin cookie, and send them to sign in.
- * Returns null when the session is within its limit.
- */
 /** lib/api.ts ADMIN_TOKEN_COOKIE (that module is server-only, not for middleware). */
 const ADMIN_TOKEN_COOKIE = "h24_admin_token";
 /** lib/greeting-cookie.ts GREETING_NAME_COOKIE (also server-only). */
@@ -81,23 +84,66 @@ const GREETING_NAME_COOKIE = "h24_admin_greet";
 /** lib/greeting-cookie.ts ADMIN_PHOTO_COOKIE. */
 const ADMIN_PHOTO_COOKIE = "h24_admin_photo";
 
-async function expiredSession(
+/**
+ * How long this sign-in may stay open (lib/session-limits.ts, and on a trusted
+ * phone lib/device-trust-policy.ts). Reads the session's own sign-in time and
+ * the trusted-phone cookies; signs nothing.
+ */
+async function sessionVerdict(
   supabase: ReturnType<typeof createMiddlewareClient>,
-  user: { last_sign_in_at?: string | null },
+  user: { id: string; last_sign_in_at?: string | null },
+  request: NextRequest,
+): Promise<SessionVerdict> {
+  const { data } = await supabase.auth.getSession();
+  const signedIn = signedInAt(data.session?.access_token) ?? (user.last_sign_in_at ? Date.parse(user.last_sign_in_at) : null);
+  const [device, unlock] = await Promise.all([
+    readDevice(request.cookies.get(DEVICE_COOKIE)?.value),
+    readUnlock(request.cookies.get(UNLOCK_COOKIE)?.value),
+  ]);
+  return decideSession({ userId: user.id, signedIn, device, unlock });
+}
+
+/**
+ * Past the limit: end this browser's Supabase session and the console's admin
+ * cookie, and send them to sign in. A trusted phone keeps its passkey (the
+ * h24_device cookie), so the next sign-in there stays trusted.
+ */
+async function signOutExpired(
+  supabase: ReturnType<typeof createMiddlewareClient>,
+  verdict: SessionVerdict,
   request: NextRequest,
   response: NextResponse,
-): Promise<NextResponse | null> {
-  const { data } = await supabase.auth.getSession();
-  const at = signedInAt(data.session?.access_token) ?? (user.last_sign_in_at ? Date.parse(user.last_sign_in_at) : null);
-  if (!pastAbsoluteLimit(at)) return null;
-  console.log("[Admin Check] Session past its 12-hour limit: signing out");
+): Promise<NextResponse> {
+  console.log(`[Admin Check] Session past its ${verdict.trusted ? "30-day" : "12-hour"} limit: signing out`);
   await supabase.auth.signOut({ scope: "local" });
-  const redirect = NextResponse.redirect(new URL("/login?error=session-limit", request.url));
+  const reason = verdict.trusted ? "session-limit-trusted" : "session-limit";
+  const redirect = NextResponse.redirect(new URL(`/login?error=${reason}`, request.url));
   for (const c of response.cookies.getAll()) redirect.cookies.set(c);
   redirect.cookies.delete(ADMIN_TOKEN_COOKIE);
   redirect.cookies.delete(GREETING_NAME_COOKIE);
   redirect.cookies.delete(ADMIN_PHOTO_COOKIE);
+  redirect.cookies.delete(UNLOCK_COOKIE);
   return redirect;
+}
+
+/**
+ * A trusted phone that is locked goes to /unlock, which comes back here. The
+ * admin cookie is dropped on the way, so nothing the console holds works while
+ * it is locked; the shell restores it after the unlock.
+ */
+function toUnlock(request: NextRequest, response: NextResponse): NextResponse {
+  const next = safeNext(request.nextUrl.pathname + request.nextUrl.search);
+  const redirect = NextResponse.redirect(new URL(`/unlock?next=${encodeURIComponent(next)}`, request.url));
+  for (const c of response.cookies.getAll()) redirect.cookies.set(c);
+  redirect.cookies.delete(ADMIN_TOKEN_COOKIE);
+  return redirect;
+}
+
+/** Write back an unlock whose activity time moved (or a fresh sign-in's first). */
+async function renewUnlock(verdict: SessionVerdict, response: NextResponse): Promise<void> {
+  if (!verdict.trusted || verdict.expired || verdict.locked || !verdict.renew) return;
+  const token = await writeUnlock(verdict.renew);
+  if (token) response.cookies.set(UNLOCK_COOKIE, token, cookieOptions(UNLOCK_COOKIE_MAX_AGE));
 }
 
 export async function middleware(request: NextRequest) {
@@ -126,11 +172,27 @@ export async function middleware(request: NextRequest) {
   // the refresh token and get the session revoked on reuse.
   if (pathname === "/accept-invite") return response;
 
+  // The lock screen of a trusted phone: only for a signed-in admin whose phone
+  // is trusted and locked. Anyone else is sent where they belong.
+  if (pathname === "/unlock") {
+    if (!user) return NextResponse.redirect(new URL("/login", request.url));
+    const verdict = await sessionVerdict(supabase, user, request);
+    if (verdict.expired) return signOutExpired(supabase, verdict, request, response);
+    if (!verdict.trusted) return NextResponse.redirect(new URL(DASHBOARD_HOME, request.url));
+    if (!verdict.locked) {
+      const open = NextResponse.redirect(new URL(safeNext(request.nextUrl.searchParams.get("next")), request.url));
+      for (const c of response.cookies.getAll()) open.cookies.set(c);
+      await renewUnlock(verdict, open);
+      return open;
+    }
+    return response;
+  }
+
   if (pathname === "/login") {
     // Redirect already-logged-in admins straight to dashboard
     if (user) {
-      const expired = await expiredSession(supabase, user, request, response);
-      if (expired) return expired;
+      const verdict = await sessionVerdict(supabase, user, request);
+      if (verdict.expired) return signOutExpired(supabase, verdict, request, response);
       const identity = await resolveAdminIdentity(user.id);
       console.log(
         `[Admin Check] subject=${user.id} help24=${identity?.help24UserId ?? "unlinked"} ` +
@@ -149,8 +211,9 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  const expired = await expiredSession(supabase, user, request, response);
-  if (expired) return withTiming(expired, timing);
+  const verdict = await sessionVerdict(supabase, user, request);
+  if (verdict.expired) return withTiming(await signOutExpired(supabase, verdict, request, response), timing);
+  if (verdict.trusted && verdict.locked) return withTiming(toUnlock(request, response), timing);
 
   // Resolved from the session's auth.users id via user_auth_identities, NOT from
   // the session's email. The email path made one user-writable string decide who
@@ -169,6 +232,7 @@ export async function middleware(request: NextRequest) {
 
   const identity = access.identity;
   console.log(`[Admin Check] Access GRANTED for ${identity.help24UserId} ${ms}`);
+  await renewUnlock(verdict, response);
   return withTiming(response, timing);
 }
 
