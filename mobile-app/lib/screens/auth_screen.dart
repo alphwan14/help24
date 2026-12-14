@@ -27,6 +27,8 @@ import '../widgets/primitives.dart';
 import '../widgets/auth/otp_input.dart';
 import '../widgets/auth/phone_number_field.dart';
 import '../widgets/google_logo.dart';
+import '../providers/connectivity_provider.dart';
+import '../services/sign_back_in.dart';
 
 /// Steps in the onboarding flow.
 ///
@@ -125,10 +127,25 @@ class _AuthScreenState extends State<AuthScreen> {
   /// change set exists to remove.
   bool _resolvingProfile = false;
 
+  /// An account was chosen (Google button or "Sign back in") and its sign-in
+  /// is running: the same overlay as [_resolvingProfile], so the two read as
+  /// one loader.
+  bool _signingIn = false;
+
+  void _setSigningIn(bool value) {
+    if (!mounted || _signingIn == value) return;
+    setState(() => _signingIn = value);
+  }
+
   void _goTo(_AuthStep step) {
     if (!mounted) return;
     context.read<AuthProvider>().clearError();
-    setState(() => _step = step);
+    setState(() {
+      _step = step;
+      // A next step (naming a new account, adding a password) is a screen of
+      // its own, not something to wait behind.
+      _signingIn = false;
+    });
   }
 
   void _onSuccess() {
@@ -251,7 +268,11 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
             // Signed in, finishing up. Blocks input so a second tap cannot
             // start another credential flow underneath.
-            if (_resolvingProfile)
+            // ONE loader for the whole of signing in (owner, 2026-12-14: three
+            // different spinners in a row looked unprofessional): from the
+            // moment an account is chosen, through the sign-in and Profile's
+            // warm-up, until this screen closes. The buttons show none.
+            if (_resolvingProfile || _signingIn)
               Positioned.fill(
                 child: ColoredBox(
                   color: (isDark
@@ -304,6 +325,7 @@ class _AuthScreenState extends State<AuthScreen> {
           onPhone: () => _goTo(_AuthStep.phoneInput),
           onEmail: () => _goTo(_AuthStep.emailIdentify),
           onGoogleSuccess: _afterCredential,
+          onBusy: _setSigningIn,
         );
 
       case _AuthStep.phoneInput:
@@ -442,11 +464,15 @@ class _WelcomeStep extends StatefulWidget {
   final VoidCallback onEmail;
   final VoidCallback onGoogleSuccess;
 
+  /// Shows (true) or clears (false) the screen's one loader.
+  final ValueChanged<bool> onBusy;
+
   const _WelcomeStep({
     this.action,
     required this.onPhone,
     required this.onEmail,
     required this.onGoogleSuccess,
+    required this.onBusy,
   });
 
   @override
@@ -456,12 +482,51 @@ class _WelcomeStep extends StatefulWidget {
 class _WelcomeStepState extends State<_WelcomeStep> {
   bool _googleLoading = false;
 
-  Future<void> _signInWithGoogle() async {
-    setState(() => _googleLoading = true);
-    final ok = await context.read<AuthProvider>().signInWithGoogle();
+  @override
+  void initState() {
+    super.initState();
+    // The person has just opened sign-in: if this phone has a Google account
+    // that signed in to Help24 before, offer it ("Sign back in to Help24 with
+    // Google"). Whether to ask at all is SignBackIn's call (rules there).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _offerSignBackIn());
+  }
+
+  Future<void> _offerSignBackIn() async {
+    if (!mounted || _googleLoading) return;
+    final auth = context.read<AuthProvider>();
+    final choice = await SignBackIn.offer(
+      signedIn: auth.isLoggedIn,
+      // Nullable read: a screen hosted without the connectivity provider (a
+      // test, a future entry point) treats the network as unknown, not down.
+      offline: context.read<ConnectivityProvider?>()?.isOffline ?? false,
+    );
+    // Something else started meanwhile (the Google button, another step).
+    if (choice == null || !mounted || _googleLoading || auth.isLoggedIn) return;
+    _googleLoading = true;
+    widget.onBusy(true); // the one loader, straight after Google's sheet
+    final ok = await auth.signInWithGoogleIdToken(choice.idToken);
+    _googleLoading = false;
     if (!mounted) return;
-    setState(() => _googleLoading = false);
-    if (ok) widget.onGoogleSuccess();
+    if (ok) {
+      widget.onGoogleSuccess(); // keeps the loader until the screen closes
+    } else {
+      widget.onBusy(false);
+    }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    if (_googleLoading) return;
+    _googleLoading = true;
+    final ok = await context.read<AuthProvider>().signInWithGoogle(
+          onChosen: () => widget.onBusy(true),
+        );
+    _googleLoading = false;
+    if (!mounted) return;
+    if (ok) {
+      widget.onGoogleSuccess();
+    } else {
+      widget.onBusy(false);
+    }
   }
 
   @override
@@ -560,8 +625,10 @@ class _WelcomeStepState extends State<_WelcomeStep> {
           const SizedBox(height: 20),
           const _OrLabel(),
           const SizedBox(height: 16),
+          // No spinner of its own: the screen's one loader takes over once an
+          // account is chosen.
           _GoogleSignInButton(
-            loading: _googleLoading,
+            loading: false,
             onPressed: _signInWithGoogle,
           ),
           const SizedBox(height: 24),
