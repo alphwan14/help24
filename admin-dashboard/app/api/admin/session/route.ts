@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { ADMIN_TOKEN_COOKIE } from "@/lib/api";
 import { ADMIN_PHOTO_COOKIE, GREETING_NAME_COOKIE } from "@/lib/greeting-cookie";
+import { UNLOCK_COOKIE } from "@/lib/device-trust";
 
 export const dynamic = "force-dynamic";
 
@@ -25,5 +26,8 @@ export async function DELETE() {
   store.delete(ADMIN_TOKEN_COOKIE);
   store.delete(GREETING_NAME_COOKIE);
   store.delete(ADMIN_PHOTO_COOKIE);
+  // A trusted phone keeps its passkey (h24_device), so signing in there again
+  // stays trusted; only the open unlock goes.
+  store.delete(UNLOCK_COOKIE);
   return new NextResponse(null, { status: 204 });
 }

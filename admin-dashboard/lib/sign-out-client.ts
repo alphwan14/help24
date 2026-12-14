@@ -10,6 +10,12 @@ import { getSupabaseBrowser } from "@/lib/supabase-browser";
  *
  * Used by Sign out in the sidebar and by the 30-minute idle limit (AdminShell),
  * which lands on the sign-in page with a reason.
+ *
+ * THIS BROWSER ONLY (scope "local"). The default, "global", ended the admin's
+ * sign-in on every device: the laptop's idle limit signed the phone out too,
+ * and an installed console on the phone kept losing its session for no reason
+ * the admin could see. Each device ends its own session; Supabase still
+ * revokes this one's refresh token.
  */
 export async function signOutOfConsole(next = "/login") {
   try {
@@ -24,7 +30,7 @@ export async function signOutOfConsole(next = "/login") {
     /* still end the Supabase session */
   }
   try {
-    await getSupabaseBrowser().auth.signOut();
+    await getSupabaseBrowser().auth.signOut({ scope: "local" });
   } finally {
     window.location.assign(next);
   }

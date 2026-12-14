@@ -1,4 +1,10 @@
 import LoginForm from "./LoginForm";
+import InstallBanner from "@/components/pwa/InstallBanner";
+import RegisterServiceWorker from "@/components/pwa/RegisterServiceWorker";
+import { adminAppMetadata, adminAppViewport } from "@/lib/app-metadata";
+
+export const metadata = adminAppMetadata;
+export const viewport = adminAppViewport;
 
 /**
  * /login. A server component on purpose: it reads the query here and hands it
@@ -13,5 +19,11 @@ export default async function LoginPage({
   searchParams: Promise<{ error?: string; message?: string; reset?: string }>;
 }) {
   const { error, message, reset } = await searchParams;
-  return <LoginForm query={{ error, message, reset }} />;
+  return (
+    <>
+      <LoginForm query={{ error, message, reset }} />
+      <RegisterServiceWorker />
+      <InstallBanner />
+    </>
+  );
 }

@@ -10,7 +10,14 @@ import { createServiceClient } from "@/lib/supabase-server";
  */
 
 export type SecurityEventInput = {
-  event: "console.opened" | "console.refused" | "sign_in.failed" | "google.refused";
+  event:
+    | "console.opened"
+    | "console.refused"
+    | "sign_in.failed"
+    | "google.refused"
+    | "device.trusted"
+    | "console.unlocked"
+    | "unlock.failed";
   outcome: "success" | "failure";
   actorKind: "admin" | "partner" | "system";
   email?: string | null;

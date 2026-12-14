@@ -51,6 +51,10 @@ const URL_MESSAGES: Record<string, { text: string; type: "info" | "error" }> = {
     text: "For security, the console asks you to sign in again every 12 hours.",
     type: "info",
   },
+  "session-limit-trusted": {
+    text: "For security, a phone that stays signed in asks you to sign in again once a month.",
+    type: "info",
+  },
   "signed-out-idle": {
     text: "You were signed out after 30 minutes without activity. Sign in again to continue.",
     type: "info",

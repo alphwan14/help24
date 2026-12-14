@@ -16,6 +16,9 @@ import ConsolePresence from "@/components/ConsolePresence";
 import ConnectAccess from "@/app/dashboard/disputes/ConnectAccess";
 import CommandPalette from "@/components/CommandPalette";
 import IdleSignOut from "@/components/IdleSignOut";
+import InstallBanner from "@/components/pwa/InstallBanner";
+import RegisterServiceWorker from "@/components/pwa/RegisterServiceWorker";
+import StaySignedInOffer from "@/components/pwa/StaySignedInOffer";
 import { ShellContext, type Shell } from "@/components/ShellContext";
 
 type Status = "checking" | "restoring" | "ready" | "recovery";
@@ -49,10 +52,20 @@ function cachedIdentity(): ArbitrationIdentity {
  * be turned into arbitration access (no admin record, inactive/revoked, backend
  * failure) — the genuine error states.
  */
-export default function AdminShell({ children }: { children: React.ReactNode }) {
+export default function AdminShell({
+  children,
+  deviceOwner = null,
+}: {
+  children: React.ReactNode;
+  /** Whose passkey this phone holds (app/dashboard/layout.tsx), or null. */
+  deviceOwner?: string | null;
+}) {
   const router = useRouter();
   const [status, setStatus] = useState<Status>("checking");
   const [supabaseEmail, setSupabaseEmail] = useState<string | null>(null);
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  const [trustedNow, setTrustedNow] = useState(false);
+  const trusted = trustedNow || (deviceOwner != null && deviceOwner === sessionUserId);
   const [arbitration, setArbitration] = useState<ArbitrationIdentity>({
     connected: false,
   });
@@ -90,6 +103,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       try {
         const { data } = await getSupabaseBrowser().auth.getSession();
         sessionEmail = data.session?.user.email ?? null;
+        setSessionUserId(data.session?.user.id ?? null);
       } catch {
         /* no session — middleware will redirect */
       }
@@ -164,8 +178,12 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
           {/* Who is in the console now; Admin Roles reads it (migration 132). */}
           <ConsolePresence enabled={status === "ready"} />
-          {/* 30 minutes without activity in any tab signs the console out. */}
-          <IdleSignOut enabled={status === "ready"} />
+          {/* 30 minutes without activity in any tab signs the console out,
+              or locks it on a phone the admin trusted with a passkey. */}
+          <IdleSignOut enabled={status === "ready"} trusted={trusted} />
+          <RegisterServiceWorker />
+          {status === "ready" && <InstallBanner />}
+          {status === "ready" && <StaySignedInOffer trusted={trusted} onTrusted={() => setTrustedNow(true)} />}
           <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} role={role} />
           {status === "restoring" && <Splash />}
           {status === "recovery" && <RecoveryOverlay />}

@@ -44,6 +44,9 @@ export const EVENT_LABELS: Record<string, string> = {
   "console.refused": "Was refused console access",
   "sign_in.failed": "Failed to sign in",
   "google.refused": "Google sign-in was refused",
+  "device.trusted": "Stayed signed in on a phone",
+  "console.unlocked": "Unlocked the console on a phone",
+  "unlock.failed": "Failed to unlock the console",
   "member.signed_in": "Signed in to the app",
 };
 
@@ -52,7 +55,7 @@ export function eventLabel(event: string): string {
 }
 
 export function eventCategory(event: string): Category {
-  return event.startsWith("member.") || event.startsWith("console.") || event.startsWith("sign_in.") || event.startsWith("google.")
+  return event.startsWith("member.") || event.startsWith("console.") || event.startsWith("sign_in.") || event.startsWith("google.") || event.startsWith("unlock.") || event.startsWith("device.")
     ? "sign_in"
     : "account";
 }

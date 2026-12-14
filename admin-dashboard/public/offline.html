@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Help24 Admin</title>
+<style>
+  :root { color-scheme: light dark; --page: #FAF9F7; --ink: #12161A; --muted: #686F77; }
+  @media (prefers-color-scheme: dark) { :root { --page: #0E1114; --ink: #F3F2EE; --muted: #868E96; } }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; align-items: center; justify-content: center; background: var(--page); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+  svg { display: block; margin: 0 auto; }
+  h1 { font-size: 17px; font-weight: 600; margin: 20px 0 4px; }
+  p { margin: 0; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+  <main>
+    <svg width="56" height="56" viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="230" fill="#F5F3EF"/><rect x="205" y="225" width="113" height="573" rx="56.5" fill="#12161A"/><rect x="706" y="225" width="113" height="573" rx="56.5" fill="#12161A"/><rect x="399" y="450" width="226" height="123" rx="61.5" fill="#E8A33D"/></svg>
+    <h1>You're offline</h1>
+    <p>The console opens again as soon as you're connected.</p>
+  </main>
+  <script>
+    window.addEventListener("online", function () { location.reload(); });
+  </script>
+</body>
+</html>
