@@ -1,12 +1,15 @@
 # Next app release — changes waiting on it
 
 The changes below are merged on `main` but are **not on members' phones** yet.
-Current release: **v1.0.14** (versionCode 15, release commit `d9bd2a7`,
-Flutter 3.44.9), published 2026-12-04.
+Current release: **v1.0.15** (versionCode 16, release commit `24f95e6`,
+Flutter 3.44.9), published 2026-12-14.
 
 A Dart-only change ships as a **patch** to installed phones of the current
 release (`scripts/shorebird/patch.sh`, docs/shorebird.md), with no new APK and
-no version bump. Patches now target **1.0.14+15**; 1.0.13+14 phones keep
+no version bump. Patches now target **1.0.15+16**; 1.0.14+15 phones keep
+Patches 1 to 9 and get nothing newer until they install 1.0.15 (never patch
+1.0.14 from `main`: main has the Sign back in native code, SignBackIn.kt and
+androidx.credentials, which the 1.0.14 APK lacks). 1.0.13+14 phones keep
 Patches 1 to 7 and get nothing newer until they install 1.0.14 (never patch
 1.0.13 from `main`: main declares the notification-action receiver, which the
 1.0.13 APK lacks). 1.0.12 phones keep their
@@ -14,7 +17,7 @@ Patches 1 and 2 and get nothing newer until they install 1.0.13 (never patch
 1.0.12 from `main`: main has the updater's native code and permission, which
 the 1.0.12 APK lacks); the same holds for 1.0.11. A full release is needed only
 for native code, assets, permissions, plugins or a Flutter upgrade; the next
-one must be **≥ 1.0.15+16**. Check `gh release list` first; parallel sessions
+one must be **≥ 1.0.16+17**. Check `gh release list` first; parallel sessions
 have shipped versions before.
 
 Keep this file current: add a row when a change to `mobile-app/` lands, and
@@ -26,12 +29,38 @@ Build in WSL from a commit, never from Windows:
 
 ## Waiting
 
-Nothing since 1.0.14 Patch 9.
+Nothing since 1.0.15.
 
 Before `MPESA_ENV=production`: raise `ops.min_version` past a build that
 carries Patch 4. An unpatched 1.0.14 shows the 5% fee on a repeat job while the
 server charges less, and Patch 3 alone labels the repeat fee "only what M-Pesa
 charges Help24", which stopped being true on 2026-12-07 (docs/hire-again.md).
+
+## Shipped as 1.0.15+16 (2026-12-14)
+
+Full release for "Sign back in to Help24 with Google" (PR #71: native
+Credential Manager code, androidx.credentials 1.6.0 + googleid 1.2.0), which
+no patch can ship. Version bump PR #73, merge `24f95e6`. Shorebird release
+1.0.15+16 (scripts/shorebird/release.sh + the lean Gradle recipe, scratchpad
+release115.sh), Flutter 3.44.9.
+
+- Sign back in with Google: Credential Manager, only accounts that signed in to
+  Help24 on the phone, never without a tap; offered only from the sign-in
+  screen, not right after sign-out in the same session, one "no" = session, two
+  = 7 days (lib/services/sign_back_in.dart).
+- One loader while signing in (the sign-in screen's overlay); the Google
+  button no longer spins.
+- Two-finger pinch zooms photos (PR #72): ZoomableImage stands its parent's
+  swipe down when a second finger touches.
+- Carries 1.0.14 Patches 1 to 9.
+
+| File | Bytes | SHA-256 | Signer | Verified |
+|---|---|---|---|---|
+| `app-release.apk` (GitHub v1.0.15, Latest) | 86,219,385 | `ab4c0c8454101eb63fdd8ed0172fdfd67f9c59c63634a6d3df0818a7ffaa5b3c` | `48f1d72b…a6e6` | 3 ABIs with engines; permissions identical to 1.0.14; Credential Manager classes present. S20+ `adb install -r` over 1.0.14: Play Protect ALLOW, stayed signed in, Profile reads "Help24 v1.0.15"; sign out + new session: the sheet offered only the 2 Help24 accounts and signed in. Website help24_website PR #5 (`d121458`) serves it, live in ~75 s; GitHub digest matches |
+
+Not set (owner's call in App controls): `ops.min_version` soft/hard and the
+in-app updater fields (`apk_url` = the GitHub asset URL above, `sha256`,
+`size_bytes` 86219385). Until then 1.0.14 phones are not prompted.
 
 ## Shipped as 1.0.14+15 Patches 1 to 9 (2026-12-04 to 2026-12-14)
 
