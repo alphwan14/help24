@@ -51,6 +51,8 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // "Sign back in to Help24 with Google" (SignBackIn.kt).
+        SignBackIn(this, flutterEngine.dartExecutor.binaryMessenger)
         links = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.help24.help24/links").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {

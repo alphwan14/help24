@@ -10,6 +10,7 @@ import '../services/notification_service.dart';
 import '../services/session_scope.dart';
 import '../services/supabase_auth_bridge.dart';
 import '../utils/auth_error_mapper.dart';
+import '../services/sign_back_in.dart';
 
 /// Authentication state: session, phone OTP flow, errors.
 /// Auth does NOT block the app; only protected actions require login.
@@ -437,12 +438,28 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
-  Future<bool> signInWithGoogle() async {
+  /// [onChosen] runs when the person has picked an account in Google's
+  /// chooser (not when they closed it): the sign-in screen shows its one
+  /// loader from then on, never while Google's own UI is up.
+  Future<bool> signInWithGoogle({VoidCallback? onChosen}) => _signInWithGoogleCredential(() async {
+        final credential = await _pickGoogleCredential();
+        if (credential != null) onChosen?.call();
+        return credential;
+      });
+
+  /// "Sign back in to Help24 with Google" (services/sign_back_in.dart): the
+  /// Google ID token of the account the person tapped "Continue as …" on,
+  /// signed in exactly like the Google button's.
+  Future<bool> signInWithGoogleIdToken(String idToken) => _signInWithGoogleCredential(
+        () async => GoogleAuthProvider.credential(idToken: idToken),
+      );
+
+  Future<bool> _signInWithGoogleCredential(Future<AuthCredential?> Function() pick) async {
     _isLoading = true;
     _failure = null;
     notifyListeners();
     try {
-      final credential = await _pickGoogleCredential();
+      final credential = await pick();
       if (credential == null) {
         _isLoading = false;
         notifyListeners();
@@ -599,6 +616,9 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
         await NotificationService.removeTokenOnLogout(uid);
       }
       await AuthService.signOut();
+      // Whoever signs out is usually switching accounts: don't offer this one
+      // back on the very next sign-in screen (services/sign_back_in.dart).
+      SignBackIn.noteSignedOut();
       // This account's last known profile must not greet the next one.
       unawaited(ProfileSnapshotCache.clear());
       _currentUser = null;

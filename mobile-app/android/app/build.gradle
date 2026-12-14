@@ -243,6 +243,11 @@ dependencies {
     implementation 'com.google.firebase:firebase-analytics'
     implementation 'com.google.firebase:firebase-messaging'
     implementation 'androidx.multidex:multidex:2.0.1'
+    // "Sign back in to Help24 with Google" (SignBackIn.kt): Credential Manager
+    // with Google ID tokens. The same versions google_sign_in 7 ships with.
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
 }
 
 apply plugin: 'com.google.gms.google-services'
