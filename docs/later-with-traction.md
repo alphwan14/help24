@@ -92,3 +92,72 @@ would usually be 0 to 2, which reads worse than saying nothing.
 
 **Start when:** most categories have several providers in each big town, so
 the count is usually worth saying.
+
+## Weekly and monthly payments for recurring work
+
+Parked 2026-12-16 by the owner, after an evaluation in the website redesign
+session.
+
+**What:** paying through Help24 for work that repeats on a schedule: a driver
+paid monthly, a cleaner every Saturday, a gardener two days a week, a tutor
+per term. Today each of these is either one long job or a string of jobs
+the customer has to set up by hand.
+
+**What already exists:**
+
+- Posts quote a price per task, hour, day, week or month (`pricing_type`,
+  enforced by a CHECK constraint). "KES 30,000/mo" for a driver is a real
+  card in the app today; the website now shows it in its demo.
+- Hire again (docs/hire-again.md) books the same provider for another job
+  in two taps, at the repeat fee (3%, minimum KES 30, maximum KES 500).
+- Payment is one escrowed payment per post (migration 151), released on
+  approval or after 48 hours.
+
+**The first version, when it is time.** Recurring work as a schedule of
+ordinary protected jobs, not a new kind of payment:
+
+- The customer turns on "Repeat every week" or "every month" after a job
+  with a provider. Each period, Help24 creates the Hire again request for
+  the same provider, price and place, and reminds the customer to pay.
+- Each period is its own post and its own escrowed payment, approved or
+  disputed on its own, at the repeat fee. Nothing new in the money path,
+  nothing charged without the customer entering their PIN.
+- Either side can stop the schedule at any time. A missed or disputed
+  period does not touch the others.
+
+This reuses Hire again, escrow, receipts and disputes as they are. It needs
+a schedule record and a daily job that creates the period's request, which
+is a backend change and so needs a named driver under the freeze.
+
+**Later, only with evidence it is wanted:**
+
+- Paying a month up front and releasing it in weekly parts as each week is
+  approved. This is the "pay the driver at the start" idea. It is the
+  Materials Advance shape (part of the held money released early), and
+  carries the same risk: once a part is released it cannot be held back.
+- Automatic collection through M-Pesa standing orders (Safaricom's Ratiba),
+  if the API is available to Help24's shortcode. Check before designing.
+
+**Why it waits:**
+
+- Supply. A schedule needs a provider who reliably shows up every week, and
+  there are very few providers yet. A recurring feature with no recurring
+  providers shows an empty promise.
+- No one has asked for it. There is no repeat pair today with a weekly or
+  monthly rhythm in Hire again.
+- Holding wages is a different business. A driver or house help paid a
+  monthly wage is usually an employee under the Employment Act, and NSSF,
+  SHIF and the housing levy are the employer's obligations. If Help24 holds
+  and pays monthly wages it starts to look like a payroll agent. Holding
+  customer money for a month instead of days also needs checking against
+  Help24's payment arrangements with a payments lawyer before it is built.
+  Per-job schedules (above) avoid most of this; salary escrow does not.
+- Leakage. The second job is where people leave the platform. A schedule
+  only keeps them if Help24 adds something they cannot get by paying
+  directly: protection on every period, receipts, a reminder. The repeat
+  fee has to stay low enough that it is worth keeping.
+
+**Start when:** Hire again shows real rhythm, for example 10 or more
+customer and provider pairs with three or more jobs each at a roughly weekly
+or monthly interval, or providers start saying customers want to book them
+regularly. Re-run the supply counts first (see the marketplace supply note).
