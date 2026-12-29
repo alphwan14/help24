@@ -95,38 +95,12 @@ class _ActivityScreenState extends State<ActivityScreen> {
           ),
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.md),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.gutter),
-              child: Row(
-                children: [
-                  FilterPill(
-                    label: 'My posts',
-                    isActive: _tab == 0,
-                    onTap: () => setState(() => _tab = 0),
-                  ),
-                  const SizedBox(width: FilterPill.gap),
-                  FilterPill(
-                    label: 'Applied',
-                    isActive: _tab == 1,
-                    onTap: () => setState(() => _tab = 1),
-                  ),
-                  const SizedBox(width: FilterPill.gap),
-                  FilterPill(
-                    label: 'Saved',
-                    isActive: _tab == 2,
-                    onTap: () => setState(() => _tab = 2),
-                  ),
-                  const SizedBox(width: FilterPill.gap),
-                  // People, not listings: who you hired before (one tap to
-                  // hire again) and providers you saved.
-                  FilterPill(
-                    label: 'Providers',
-                    isActive: _tab == 3,
-                    onTap: () => setState(() => _tab = 3),
-                  ),
-                ],
-              ),
+            // Providers is people, not listings: who you hired before (one tap
+            // to hire again) and providers you saved.
+            child: FilterPills(
+              labels: const ['My posts', 'Applied', 'Saved', 'Providers'],
+              selected: _tab,
+              onSelected: (i) => setState(() => _tab = i),
             ),
           ),
           const SizedBox(height: AppSpace.md),

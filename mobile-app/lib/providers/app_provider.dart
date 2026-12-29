@@ -382,6 +382,11 @@ class AppProvider extends ChangeNotifier implements SessionScoped {
   /// keys its list on this to crossfade one ranking into the next.
   int get feedGeneration => _feedGeneration;
 
+  /// The question the ranking on screen answers: its scope, filters and search.
+  /// Two generations with the same question are two answers to it, which
+  /// Discover swaps differently from two different questions (FeedSwitcher).
+  String? get feedQuestion => _installed?.identity.queryKey;
+
   /// What Discover is entitled to render right now — see [FeedPresentation].
   ///
   /// The screen used to derive this from `isLoadingPosts` and `posts.isEmpty`,

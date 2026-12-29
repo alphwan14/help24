@@ -1,20 +1,17 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/chat_presentation.dart';
 import '../models/post_model.dart';
-import '../services/chat_attachments.dart';
 import '../services/chat_service_supabase.dart';
 import 'primitives.dart';
 import '../theme/app_icons.dart';
 import '../theme/tokens.dart';
 import '../utils/time_utils.dart';
-import 'chat/chat_bubbles.dart';
+import 'chat/lifted_message.dart';
 import 'job_status_card.dart';
 
 // =============================================================================
@@ -653,13 +650,19 @@ Future<void> showMessageInfo(BuildContext context, Message message) {
 
 // ── Message long-press context menu ──────────────────────────────────────────
 
-/// Anchored context menu for a message: the pressed bubble "lifts" above a
-/// blurred backdrop with the action card beneath it — replaces the old
-/// bottom-sheet list. Actions are callbacks; null hides the row.
+/// The menu for one message, opening out of the message itself.
+///
+/// The bubble does not move and is not redrawn ([LiftedMessage]). Everything
+/// around it dims, evenly, and the actions grow from the bubble's near edge:
+/// under it, or above it when there is no room below. Actions are callbacks;
+/// null hides the row.
+///
+/// The dim is plain, not blurred. A blur behind a fading layer is only drawn
+/// once the fade ends, so it used to snap on in a single frame.
 Future<void> showMessageContextMenu(
   BuildContext context, {
   required Message message,
-  required Rect bubbleRect,
+  required BuildContext bubble,
   VoidCallback? onReply,
   VoidCallback? onCopy,
   VoidCallback? onInfo,
@@ -668,33 +671,60 @@ Future<void> showMessageContextMenu(
   VoidCallback? onReport,
 }) {
   HapticFeedback.mediumImpact();
-  return showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: 'Message actions',
-    barrierColor: Colors.transparent, // blur layer supplies the dim
-    transitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (dialogContext, _, __) => _MessageContextMenu(
-      message: message,
-      bubbleRect: bubbleRect,
-      onReply: onReply,
-      onCopy: onCopy,
-      onInfo: onInfo,
-      onDeleteForMe: onDeleteForMe,
-      onDeleteForEveryone: onDeleteForEveryone,
-      onReport: onReport,
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final lifted = LiftedMessage.capture(
+    bubble,
+    overlay: navigator.overlay!.context.findRenderObject()! as RenderBox,
+  );
+  return navigator.push(
+    _MessageMenuRoute(
+      lifted: lifted,
+      pageBuilder: (_, animation, __) => _MessageMenu(
+        animation: animation,
+        lifted: lifted,
+        mine: message.isMe,
+        onReply: onReply,
+        onCopy: onCopy,
+        onInfo: onInfo,
+        onDeleteForMe: onDeleteForMe,
+        onDeleteForEveryone: onDeleteForEveryone,
+        onReport: onReport,
+      ),
     ),
-    transitionBuilder: (_, animation, __, child) {
-      final curved =
-          CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-      return FadeTransition(opacity: curved, child: child);
-    },
   );
 }
 
-class _MessageContextMenu extends StatelessWidget {
-  final Message message;
-  final Rect bubbleRect;
+class _MessageMenuRoute extends RawDialogRoute<void> {
+  _MessageMenuRoute({required this.lifted, required super.pageBuilder})
+      : super(
+          barrierDismissible: true,
+          barrierLabel: 'Message actions',
+          // The menu paints its own dim, under the lifted bubble.
+          barrierColor: Colors.transparent,
+          transitionDuration: AppMotion.transition,
+          // The menu animates its own parts, so the bubble can stay solid.
+          transitionBuilder: (_, __, ___, child) => child,
+          // Leaves an open keyboard where it is. Closing it would slide the
+          // whole thread, and the message, out from under the menu.
+          requestFocus: false,
+        );
+
+  final LiftedMessage? lifted;
+
+  @override
+  Duration get reverseTransitionDuration => AppMotion.state;
+
+  @override
+  void dispose() {
+    lifted?.dispose();
+    super.dispose();
+  }
+}
+
+class _MessageMenu extends StatefulWidget {
+  final Animation<double> animation;
+  final LiftedMessage? lifted;
+  final bool mine;
   final VoidCallback? onReply;
   final VoidCallback? onCopy;
   final VoidCallback? onInfo;
@@ -702,9 +732,10 @@ class _MessageContextMenu extends StatelessWidget {
   final VoidCallback? onDeleteForEveryone;
   final VoidCallback? onReport;
 
-  const _MessageContextMenu({
-    required this.message,
-    required this.bubbleRect,
+  const _MessageMenu({
+    required this.animation,
+    required this.lifted,
+    required this.mine,
     this.onReply,
     this.onCopy,
     this.onInfo,
@@ -713,121 +744,156 @@ class _MessageContextMenu extends StatelessWidget {
     this.onReport,
   });
 
+  static const double _cardPadding = 6;
+  static const double _cardBorder = 0.5;
+
+  @override
+  State<_MessageMenu> createState() => _MessageMenuState();
+}
+
+class _MessageMenuState extends State<_MessageMenu> {
+  static const double _width = 236;
+  static const double _gap = AppSpace.sm;
+  static const double _edge = 12;
+
+  late final CurvedAnimation _dim = CurvedAnimation(
+    parent: widget.animation,
+    curve: AppMotion.enter,
+    reverseCurve: AppMotion.exit,
+  );
+  late final CurvedAnimation _fade = CurvedAnimation(
+    parent: widget.animation,
+    curve: const Interval(0, 0.6, curve: Curves.easeOut),
+    reverseCurve: AppMotion.exit,
+  );
+  late final CurvedAnimation _grow = CurvedAnimation(
+    parent: widget.animation,
+    curve: Curves.easeOutCubic,
+    reverseCurve: AppMotion.exit,
+  );
+  late final Animation<double> _scale =
+      Tween<double>(begin: 0.6, end: 1).animate(_grow);
+
+  @override
+  void dispose() {
+    _dim.dispose();
+    _fade.dispose();
+    _grow.dispose();
+    super.dispose();
+  }
+
+  /// One action. Taller when the phone's text is larger, and the same number
+  /// the menu is placed with, so it always fits where it was put.
+  static double _rowHeight(BuildContext context) =>
+      math.max(46, MediaQuery.textScalerOf(context).scale(14.5) * 1.4 + 18);
+
+  bool get _hasPrimary =>
+      widget.onReply != null || widget.onCopy != null || widget.onInfo != null;
+
+  bool get _hasDestructive =>
+      widget.onDeleteForMe != null ||
+      widget.onDeleteForEveryone != null ||
+      widget.onReport != null;
+
   int get _actionCount => [
-        onReply,
-        onCopy,
-        onInfo,
-        onDeleteForMe,
-        onDeleteForEveryone,
-        onReport,
+        widget.onReply,
+        widget.onCopy,
+        widget.onInfo,
+        widget.onDeleteForMe,
+        widget.onDeleteForEveryone,
+        widget.onReport,
       ].where((a) => a != null).length;
 
   @override
   Widget build(BuildContext context) {
-    final c = AppColors.of(context);
-    final media = MediaQuery.of(context);
-    final screen = media.size;
-    final topSafe = media.padding.top;
-    final bottomSafe = media.padding.bottom;
-
-    const menuWidth = 236.0;
-    const rowH = 46.0;
-    final menuH = _actionCount * rowH + 12; // + card padding
-    const gap = 8.0;
-
-    // Defensive: if rect capture ever failed, anchor to a sane center spot
-    // instead of positioning off-screen.
-    final anchor = bubbleRect == Rect.zero
-        ? Rect.fromLTWH(
-            screen.width * 0.12, screen.height * 0.30, screen.width * 0.6, 48)
-        : bubbleRect;
-
-    // Anchor at the bubble's own position; clamp so preview + menu fit.
-    final maxTop = screen.height - bottomSafe - menuH - gap - 120 - 12;
-    final top = anchor.top
-        .clamp(topSafe + 12, math.max(topSafe + 12, maxTop))
-        .toDouble();
-    final maxPreviewH = screen.height - bottomSafe - top - menuH - gap - 24;
-
-    // Horizontal alignment follows the bubble's side.
-    final alignRight = message.isMe;
-
-    final hasPrimary = onReply != null || onCopy != null || onInfo != null;
-    final hasDestructive = onDeleteForMe != null ||
-        onDeleteForEveryone != null ||
-        onReport != null;
-
-    // A dialog route brings no Material, so text in the lifted bubble fell
-    // back to the framework's error style (yellow underlines) on device.
+    // A dialog route brings no Material, so text here would fall back to the
+    // framework's error style (yellow underlines).
     return Material(
       type: MaterialType.transparency,
-      child: Stack(
-        children: [
-          // Blur + dim everything behind (the chat stays recognizable). The dim
-          // is the media scrim's black, lighter: it darkens whatever is behind
-          // it, in either theme.
-          Positioned.fill(
-            child: GestureDetector(
-              onTap: () => Navigator.of(context).pop(),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
-                child: Container(
+      child: LayoutBuilder(builder: (context, box) {
+        final padding = MediaQuery.paddingOf(context);
+        final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+        final height = _actionCount * _rowHeight(context) +
+            2 * (_MessageMenu._cardPadding + _MessageMenu._cardBorder) +
+            (_hasPrimary && _hasDestructive ? AppSpace.sm : 0);
+
+        final ceiling = padding.top + _edge;
+        final floor =
+            box.maxHeight - math.max(keyboard, padding.bottom) - _edge;
+        final bubble = widget.lifted?.bounds ??
+            Rect.fromCenter(
+                center: box.biggest.center(Offset.zero), width: _width, height: 0);
+
+        final below = bubble.bottom + _gap + height <= floor;
+        final above = !below && bubble.top - _gap - height >= ceiling;
+        final top = below
+            ? bubble.bottom + _gap
+            : above
+                ? bubble.top - _gap - height
+                // A message taller than the screen: over its lower end.
+                : math.max(ceiling, floor - height);
+        final left = (widget.mine ? bubble.right - _width : bubble.left)
+            .clamp(_edge, math.max(_edge, box.maxWidth - _width - _edge))
+            .toDouble();
+
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: () => Navigator.of(context).pop(),
+                child: FadeTransition(
+                  opacity: _dim,
+                  child: ColoredBox(
                     color: ChatColors.of(context)
                         .mediaScrim
-                        .withValues(alpha: 0.35)),
+                        .withValues(alpha: 0.35),
+                  ),
+                ),
               ),
             ),
-          ),
-          Positioned(
-            top: top,
-            left: alignRight ? null : math.max(12, anchor.left),
-            right:
-                alignRight ? math.max(12, screen.width - anchor.right) : null,
-            child: Column(
-              crossAxisAlignment: alignRight
-                  ? CrossAxisAlignment.end
-                  : CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // The "lifted" copy of the pressed bubble.
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: screen.width * 0.76,
-                    maxHeight: math.max(56, maxPreviewH),
-                  ),
-                  child: _BubblePreview(message: message),
+            if (widget.lifted?.build() case final Widget message)
+              message,
+            Positioned(
+              top: top,
+              left: left,
+              child: FadeTransition(
+                opacity: _fade,
+                child: ScaleTransition(
+                  scale: _scale,
+                  alignment: Alignment(widget.mine ? 0.85 : -0.85, above ? 1 : -1),
+                  child: _actions(context),
                 ),
-                const SizedBox(height: gap),
-                _ActionsCard(
-                  width: menuWidth,
-                  children: [
-                    if (onReply != null)
-                      _actionRow(context, AppIcons.reply, 'Reply', onReply!),
-                    if (onCopy != null)
-                      _actionRow(context, AppIcons.copy, 'Copy', onCopy!),
-                    if (onInfo != null)
-                      _actionRow(
-                          context, AppIcons.messageInfo, 'Info', onInfo!),
-                    if (hasPrimary && hasDestructive)
-                      const SizedBox(height: AppSpace.sm),
-                    if (onDeleteForMe != null)
-                      _actionRow(context, AppIcons.delete, 'Delete for me',
-                          onDeleteForMe!,
-                          color: c.criticalText),
-                    if (onDeleteForEveryone != null)
-                      _actionRow(context, AppIcons.delete,
-                          'Delete for everyone', onDeleteForEveryone!,
-                          color: c.criticalText),
-                    if (onReport != null)
-                      _actionRow(context, AppIcons.report, 'Report', onReport!,
-                          color: c.cautionText),
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      }),
+    );
+  }
+
+  Widget _actions(BuildContext context) {
+    final c = AppColors.of(context);
+    return _ActionsCard(
+      width: _width,
+      children: [
+        if (widget.onReply case final onReply?)
+          _actionRow(context, AppIcons.reply, 'Reply', onReply),
+        if (widget.onCopy case final onCopy?)
+          _actionRow(context, AppIcons.copy, 'Copy', onCopy),
+        if (widget.onInfo case final onInfo?)
+          _actionRow(context, AppIcons.messageInfo, 'Info', onInfo),
+        if (_hasPrimary && _hasDestructive)
+          const SizedBox(height: AppSpace.sm),
+        if (widget.onDeleteForMe case final onDelete?)
+          _actionRow(context, AppIcons.delete, 'Delete for me', onDelete,
+              color: c.criticalText),
+        if (widget.onDeleteForEveryone case final onDelete?)
+          _actionRow(context, AppIcons.delete, 'Delete for everyone', onDelete,
+              color: c.criticalText),
+        if (widget.onReport case final onReport?)
+          _actionRow(context, AppIcons.report, 'Report', onReport,
+              color: c.cautionText),
+      ],
     );
   }
 
@@ -845,8 +911,8 @@ class _MessageContextMenu extends StatelessWidget {
         Navigator.of(context).pop();
         onTap();
       },
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 46),
+      child: SizedBox(
+        height: _rowHeight(context),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
@@ -854,6 +920,8 @@ class _MessageContextMenu extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w500,
@@ -883,7 +951,8 @@ class _ActionsCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: c.surface,
         borderRadius: AppRadius.lgAll,
-        border: Border.all(color: c.borderHairline, width: 0.5),
+        border: Border.all(
+            color: c.borderHairline, width: _MessageMenu._cardBorder),
         boxShadow: AppElevation.floating(Theme.of(context).brightness),
       ),
       child: Material(
@@ -891,107 +960,10 @@ class _ActionsCard extends StatelessWidget {
         borderRadius: AppRadius.lgAll,
         clipBehavior: Clip.antiAlias,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(vertical: _MessageMenu._cardPadding),
           child: Column(mainAxisSize: MainAxisSize.min, children: children),
         ),
       ),
-    );
-  }
-}
-
-/// Static copy of the pressed bubble shown above the blur. Text-first; media
-/// messages render a compact representation. Same shape and paint as the
-/// bubble itself — [chatBubbleRadius], [ChatColors].
-class _BubblePreview extends StatelessWidget {
-  final Message message;
-
-  const _BubblePreview({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = ChatColors.of(context);
-    final mine = message.isMe;
-    final bg = mine ? c.outgoing : c.surface;
-    final fg = mine ? c.onOutgoing : c.text;
-    final muted = mine ? c.onOutgoingMuted : c.iconSecondary;
-
-    Widget content;
-    if (message.isImage && (message.attachmentUrl?.isNotEmpty ?? false)) {
-      content = ClipRRect(
-        borderRadius: AppRadius.mdAll,
-        child: CachedNetworkImage(
-          // The same private, message-keyed entry the bubble itself drew.
-          imageUrl: ChatAttachments.urlFor(message.id).toString(),
-          cacheKey: ChatAttachments.cacheKeyFor(message.id),
-          cacheManager: ChatAttachmentCache.instance,
-          width: 200,
-          height: 150,
-          fit: BoxFit.cover,
-          errorWidget: (_, __, ___) => Container(
-            width: 200,
-            height: 150,
-            color: c.surfaceRaised,
-            child: Icon(AppIcons.imageBroken, size: 40, color: c.iconSecondary),
-          ),
-        ),
-      );
-    } else if (message.isFile) {
-      content = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(AppIcons.fileDocument, size: 22, color: muted),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              message.text.isNotEmpty ? message.text : 'File',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: fg, fontSize: 14.5),
-            ),
-          ),
-        ],
-      );
-    } else if (message.isLocation) {
-      content = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(AppIcons.location, size: 20, color: muted),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              message.isLiveLocation
-                  ? 'Live location'
-                  : (message.text.isNotEmpty && message.text != 'Location'
-                      ? message.text
-                      : 'Location'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: fg, fontSize: 14.5),
-            ),
-          ),
-        ],
-      );
-    } else {
-      content = SingleChildScrollView(
-        physics: const NeverScrollableScrollPhysics(),
-        child: Text(
-          message.text,
-          maxLines: 10,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-              color: fg, fontSize: ChatGeometry.bodySize, height: 1.35),
-        ),
-      );
-    }
-
-    return Container(
-      padding: ChatGeometry.textPadding,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: chatBubbleRadius(mine: mine),
-        boxShadow: AppElevation.floating(Theme.of(context).brightness),
-      ),
-      child: content,
     );
   }
 }

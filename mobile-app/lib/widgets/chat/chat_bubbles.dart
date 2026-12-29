@@ -1501,7 +1501,7 @@ class ChatEventPill extends StatelessWidget {
 
 /// One message as the thread places it: on the sender's side, 8 above a new
 /// run and 2 within one, with its send state around it and long-press to act
-/// on it — reporting the bubble's own rectangle, so the menu opens over it.
+/// on it — handing over the bubble itself, so the menu opens from it.
 ///
 /// A widget rather than inline composition in the screen, so the tests mount
 /// exactly what the thread ships. The inline version once captured its own
@@ -1526,8 +1526,8 @@ class ChatMessageRow extends StatelessWidget {
   /// Outgoing messages only.
   final ChatSendState? state;
 
-  /// Given the bubble's global rectangle.
-  final void Function(Rect bubbleRect)? onLongPress;
+  /// Given the bubble's own context (see LiftedMessage).
+  final void Function(BuildContext bubble)? onLongPress;
   final VoidCallback? onRetry;
 
   @override
@@ -1535,12 +1535,7 @@ class ChatMessageRow extends StatelessWidget {
     final press = onLongPress;
     final Widget pressable = Builder(
       builder: (bubbleContext) => GestureDetector(
-        onLongPress: press == null
-            ? null
-            : () {
-                final box = bubbleContext.findRenderObject() as RenderBox?;
-                press(box != null && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : Rect.zero);
-              },
+        onLongPress: press == null ? null : () => press(bubbleContext),
         child: bubble,
       ),
     );

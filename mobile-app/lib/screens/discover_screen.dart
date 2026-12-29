@@ -13,6 +13,7 @@ import '../widgets/scroll_chrome.dart';
 import '../widgets/primitives.dart';
 import '../widgets/loading_empty_offline.dart';
 import '../widgets/post_card.dart';
+import '../widgets/feed_switcher.dart';
 import '../widgets/filter_bottom_sheet.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/auth_guard.dart';
@@ -257,6 +258,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     await context.read<AppProvider>().loadPosts();
   }
 
+  /// The scope pills, in order. Also the names [AppProvider.setSelectedFilter]
+  /// takes, so a pill and the feed it asks for cannot disagree.
+  static const _scopes = ['All', 'Requests', 'Offers', 'Jobs'];
+
   void _switchToTab(int tab) {
     if (_tabIndex == tab) return;
     _searchFocus.unfocus();
@@ -267,8 +272,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     // 'Jobs' maps to FeedScope.jobs, which the server has always served and
     // which the standalone Jobs tab used. Discover reaches it through the same
     // loadPosts path as every other scope — no second corpus.
-    const filters = ['All', 'Requests', 'Offers', 'Jobs'];
-    provider.setSelectedFilter(filters[tab]);
+    provider.setSelectedFilter(_scopes[tab]);
     _loadSponsoredSlots();
   }
 
@@ -532,41 +536,14 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpace.gutter),
-                          child: Row(
-                            children: [
-                              FilterPill(
-                                label: 'All',
-                                isActive: _tabIndex == 0,
-                                onTap: () => _switchToTab(0),
-                              ),
-                              const SizedBox(width: FilterPill.gap),
-                              FilterPill(
-                                label: 'Requests',
-                                isActive: _tabIndex == 1,
-                                onTap: () => _switchToTab(1),
-                              ),
-                              const SizedBox(width: FilterPill.gap),
-                              FilterPill(
-                                label: 'Offers',
-                                isActive: _tabIndex == 2,
-                                onTap: () => _switchToTab(2),
-                              ),
-                              const SizedBox(width: FilterPill.gap),
-                              // Jobs, which used to be a tab of its own in the
-                              // bottom bar. It is a scope over the same corpus,
-                              // reached by the same request — so it belongs beside
-                              // the other scopes, not beside Messages and Profile.
-                              FilterPill(
-                                label: 'Jobs',
-                                isActive: _tabIndex == 3,
-                                onTap: () => _switchToTab(3),
-                              ),
-                            ],
-                          ),
+                        // Jobs, which used to be a tab of its own in the bottom
+                        // bar. It is a scope over the same corpus, reached by
+                        // the same request — so it belongs beside the other
+                        // scopes, not beside Messages and Profile.
+                        child: FilterPills(
+                          labels: _scopes,
+                          selected: _tabIndex,
+                          onSelected: _switchToTab,
                         ),
                       ),
                       const SizedBox(width: AppSpace.sm),
@@ -638,7 +615,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                               if (provider.filterSelection != before) _loadSponsoredSlots();
                               await applying;
                             },
-                            // Sized and shaped as a FilterPill, because it belongs to
+                            // Sized and shaped as a filter pill, because it belongs to
                             // that row. It used to be a 12-radius square beside three
                             // 24-radius capsules of a different height, which read as
                             // a stray control that had wandered in from another
@@ -755,7 +732,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         // posts on screen — cached or live — the thin banner at the top of the
         // screen is the whole story, and the feed stays readable.
         if (presentation != FeedPresentation.content && connectivity.isOffline) {
-          return _crossfade(OfflineEmptyView(
+          return _swap(provider, OfflineEmptyView(
             key: const ValueKey('feed-offline'),
             message: 'No internet connection',
             onRetry: () {
@@ -765,7 +742,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           ));
         }
 
-        return _crossfade(switch (presentation) {
+        return _swap(provider, switch (presentation) {
           // Shimmer is the loading UI, shown from the first frame — there is no
           // intermediate text, blank page or empty state ahead of it.
           FeedPresentation.loading =>
@@ -819,10 +796,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     );
   }
 
-  /// Fade one state into the next. Deliberately fade-only: a size or scale
-  /// transition would make the swap itself the thing the user notices, which is
-  /// the opposite of the point. The stack layout keeps both children at full
-  /// size for the duration, so nothing collapses, expands or reflows.
+  /// Fade one state into the next. See [FeedSwitcher] for the two fades.
   ///
   /// Instantaneous while the launch splash is up. Behind an opaque screen there
   /// is nothing to smooth, and a transition still running when the splash
@@ -830,25 +804,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   /// to fade in on top of itself, which is a blink wearing the splash's name.
   /// Zero duration means the last state change before the handover is fully
   /// painted in the frame the reveal waits for.
-  Widget _crossfade(Widget child) {
-    return AnimatedSwitcher(
-      duration: LaunchSequence.isHoldingSplash
-          ? Duration.zero
-          : const Duration(milliseconds: 240),
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeIn,
-      transitionBuilder: (child, animation) =>
-          FadeTransition(opacity: animation, child: child),
-      layoutBuilder: (currentChild, previousChildren) => Stack(
-        fit: StackFit.expand,
-        children: [
-          ...previousChildren,
-          if (currentChild != null) currentChild,
-        ],
-      ),
-      child: child,
-    );
-  }
+  Widget _swap(AppProvider provider, Widget child) => FeedSwitcher(
+        question: provider.feedQuestion,
+        instant: LaunchSequence.isHoldingSplash,
+        child: child,
+      );
 
   /// The foot of the feed: the next page arriving, a retry, or the end.
   ///

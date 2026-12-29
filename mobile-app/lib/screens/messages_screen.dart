@@ -2966,15 +2966,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   // ── Message actions (Part 3 + 4) ──────────────────────────────────────────
 
-  /// Long-press → anchored context menu: the pressed bubble lifts above a
-  /// blurred backdrop with the action card beneath it (chat_ui.dart).
-  void _showMessageActions(Message message, Rect bubbleRect) {
+  /// Long-press: everything around the message dims and its menu grows out of
+  /// it, with the message left exactly where it is (chat_ui.dart).
+  void _showMessageActions(Message message, BuildContext bubble) {
     final canDeleteForEveryone = message.isMe &&
         DateTime.now().difference(message.timestamp).inMinutes <= 15;
     showMessageContextMenu(
       context,
       message: message,
-      bubbleRect: bubbleRect,
+      bubble: bubble,
       onReply: () => setState(() => _replyToMessage = message),
       onInfo: () => showMessageInfo(context, message),
       onCopy: message.text.isNotEmpty
@@ -3572,7 +3572,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 onTap: m != null && m.hasValidCoordinates ? () => _openFullScreenMap(m) : null,
                 onLongPress: m == null || OutboxIds.isPending(m.id)
                     ? null
-                    : () => _showMessageActions(m, _rectOf(pillContext)),
+                    : () => _showMessageActions(m, pillContext),
                 child: ChatEventPill(event: event, time: chatBubbleTime(context, event.at)),
               ),
             ),
@@ -3593,11 +3593,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       case ChatMessageEntry(:final message, :final position):
         return _buildMessageRow(message, position);
     }
-  }
-
-  static Rect _rectOf(BuildContext context) {
-    final box = context.findRenderObject() as RenderBox?;
-    return (box != null && box.hasSize) ? box.localToGlobal(Offset.zero) & box.size : Rect.zero;
   }
 
   Widget _buildMessageRow(Message m, RunPosition position) {
@@ -3693,7 +3688,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       mine: mine,
       position: position,
       state: state,
-      onLongPress: canLongPress ? (rect) => _showMessageActions(m, rect) : null,
+      onLongPress: canLongPress ? (bubble) => _showMessageActions(m, bubble) : null,
       onRetry: state == ChatSendState.failed ? () => _retryPending(m) : null,
       bubble: bubble,
     );
