@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:help24/widgets/feed_switcher.dart';
+import 'package:help24/widgets/fade_swap.dart';
 
 /// Two lists on top of each other read as doubled text. These pin that a
 /// different question never shows both, and that the same question still does,
@@ -10,8 +10,8 @@ void main() {
           {bool instant = false}) =>
       tester.pumpWidget(Directionality(
         textDirection: TextDirection.ltr,
-        child: FeedSwitcher(
-          question: question,
+        child: FadeSwap(
+          subject: question,
           instant: instant,
           child: Text(list, key: ValueKey(list)),
         ),

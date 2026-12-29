@@ -13,7 +13,7 @@ import '../widgets/scroll_chrome.dart';
 import '../widgets/primitives.dart';
 import '../widgets/loading_empty_offline.dart';
 import '../widgets/post_card.dart';
-import '../widgets/feed_switcher.dart';
+import '../widgets/fade_swap.dart';
 import '../widgets/filter_bottom_sheet.dart';
 import '../widgets/filter_pill.dart';
 import '../widgets/auth_guard.dart';
@@ -796,7 +796,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     );
   }
 
-  /// Fade one state into the next. See [FeedSwitcher] for the two fades.
+  /// Fade one state into the next. See [FadeSwap] for the two fades.
   ///
   /// Instantaneous while the launch splash is up. Behind an opaque screen there
   /// is nothing to smooth, and a transition still running when the splash
@@ -804,8 +804,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   /// to fade in on top of itself, which is a blink wearing the splash's name.
   /// Zero duration means the last state change before the handover is fully
   /// painted in the frame the reveal waits for.
-  Widget _swap(AppProvider provider, Widget child) => FeedSwitcher(
-        question: provider.feedQuestion,
+  Widget _swap(AppProvider provider, Widget child) => FadeSwap(
+        subject: provider.feedQuestion,
         instant: LaunchSequence.isHoldingSplash,
         child: child,
       );

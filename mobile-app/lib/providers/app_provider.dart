@@ -384,7 +384,7 @@ class AppProvider extends ChangeNotifier implements SessionScoped {
 
   /// The question the ranking on screen answers: its scope, filters and search.
   /// Two generations with the same question are two answers to it, which
-  /// Discover swaps differently from two different questions (FeedSwitcher).
+  /// Discover swaps differently from two different questions (FadeSwap).
   String? get feedQuestion => _installed?.identity.queryKey;
 
   /// What Discover is entitled to render right now — see [FeedPresentation].

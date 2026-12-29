@@ -1,32 +1,33 @@
 import 'package:flutter/material.dart';
 
-/// Swaps one state of the feed for the next.
+/// Swaps one thing for the next in the same place, by fading and nothing else:
+/// a size or scale transition would make the swap itself the thing the user
+/// notices. Both keep their full size for the duration, so nothing collapses,
+/// expands or reflows.
 ///
-/// Deliberately fade-only: a size or scale transition would make the swap
-/// itself the thing the user notices, which is the opposite of the point. The
-/// stack layout keeps both children at full size for the duration, so nothing
-/// collapses, expands or reflows.
+/// Used by the Discover feed, and by the buttons that carry a payment through
+/// its steps.
 ///
 /// ── Two fades, and when each is right ───────────────────────────────────
-/// SAME QUESTION, new answer (pull to refresh, a rebuilt ranking): the two
-/// overlap. Most rows are the same rows in the same places, so overlapping
+/// THE SAME SUBJECT, a new version (pull to refresh, a rebuilt ranking): the
+/// two overlap. Most rows are the same rows in the same places, so overlapping
 /// keeps them still. Taking the old list away first would blink the whole page
 /// to change one row.
 ///
-/// A DIFFERENT QUESTION (another pill, a filter, a search): the old list
-/// leaves first, then the new one arrives. The rows have nothing in common, and
+/// A DIFFERENT SUBJECT (another pill, a filter, another label): the old one
+/// leaves first, then the new one arrives. They have nothing in common, and
 /// overlapping them drew two titles on top of each other for a quarter of a
 /// second, which read as doubled text on the phone.
-class FeedSwitcher extends StatefulWidget {
-  const FeedSwitcher({
+class FadeSwap extends StatefulWidget {
+  const FadeSwap({
     super.key,
-    required this.question,
+    required this.subject,
     required this.child,
     this.instant = false,
   });
 
-  /// What the feed on screen is an answer to.
-  final Object? question;
+  /// What [child] is about. For the feed, the question it answers.
+  final Object? subject;
 
   /// Swap with no fade at all. Behind an opaque screen there is nothing to
   /// smooth.
@@ -39,10 +40,10 @@ class FeedSwitcher extends StatefulWidget {
   static const Duration duration = Duration(milliseconds: 240);
 
   @override
-  State<FeedSwitcher> createState() => _FeedSwitcherState();
+  State<FadeSwap> createState() => _FadeSwapState();
 }
 
-class _FeedSwitcherState extends State<FeedSwitcher>
+class _FadeSwapState extends State<FadeSwap>
     with TickerProviderStateMixin {
   late _Page _current =
       _Page(widget.child, vsync: this, inTurn: false, arrived: true);
@@ -51,7 +52,7 @@ class _FeedSwitcherState extends State<FeedSwitcher>
   final List<_Page> _leaving = [];
 
   @override
-  void didUpdateWidget(FeedSwitcher old) {
+  void didUpdateWidget(FadeSwap old) {
     super.didUpdateWidget(old);
     if (Widget.canUpdate(widget.child, _current.child)) {
       _current.child = widget.child;
@@ -69,7 +70,7 @@ class _FeedSwitcherState extends State<FeedSwitcher>
     // The full answer often lands moments after a stand-in for it. While that
     // first swap is still running it keeps its style: changing the style of a
     // fade already in progress is a visible jump.
-    final inTurn = old.question != widget.question ||
+    final inTurn = old.subject != widget.subject ||
         (before.run.isAnimating && before.inTurn);
     _leaving.add(before);
     before.leave(inTurn: inTurn).whenComplete(() {
@@ -115,7 +116,7 @@ class _Page extends Animation<double>
     required bool arrived,
   }) : run = AnimationController(
           vsync: vsync,
-          duration: FeedSwitcher.duration,
+          duration: FadeSwap.duration,
           value: arrived ? 1 : 0,
         );
 
