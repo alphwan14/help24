@@ -134,7 +134,7 @@ void main() {
     server.complete();
     await tester.pumpAndSettle();
     expect(sees(tester, 'Released'), isTrue);
-    expect(sees(tester, 'KES 3,000 is on its way to your provider by M-Pesa.'), isTrue);
+    expect(sees(tester, 'KES 3,000 is on its way to your provider.'), isTrue);
     expect(sees(tester, question), isFalse);
     expect(find.text('Leave a review'), findsOneWidget);
     expect(find.text('Open Dispute'), findsNothing);
@@ -216,7 +216,7 @@ void main() {
     expect(find.text('Approve and release'), findsNothing);
     expect(find.text('Open Dispute'), findsNothing);
     // It does not know where the money is now, so it does not say.
-    expect(sees(tester, 'KES 3,000 is on its way to your provider by M-Pesa.'), isFalse);
+    expect(sees(tester, 'KES 3,000 is on its way to your provider.'), isFalse);
     await tester.tap(find.text('Approved'), warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(sent, 0);

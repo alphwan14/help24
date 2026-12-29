@@ -136,7 +136,7 @@ class ReleaseCopy {
   static String button(double amount) => 'Release ${formatPriceDisplay(amount)}';
 
   static String onItsWay({required double amount, required String? provider}) =>
-      '${formatPriceDisplay(amount)} is on its way to ${_who(provider)} by M-Pesa.';
+      '${formatPriceDisplay(amount)} is on its way to ${_who(provider)}.';
 }
 
 /// Materials Advance, told to each side (backend/src/mpesa/advance.ts).
