@@ -2647,7 +2647,7 @@ class _SecureServiceButtonState extends State<_SecureServiceButton> {
             ? const SizedBox(
                 width: 18,
                 height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                child: CircularProgressIndicator(strokeWidth: 2),
               )
             : Icon(widget.isOffline ? AppIcons.offline : AppIcons.escrow,
                 size: 18),

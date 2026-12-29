@@ -479,7 +479,7 @@ class _DisputeThreadScreenState extends State<DisputeThreadScreen> {
             IconButton.filled(
               onPressed: _sending ? null : _send,
               icon: _sending
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(AppIcons.send),
             ),
           ],

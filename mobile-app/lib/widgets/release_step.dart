@@ -268,13 +268,8 @@ class _ReleaseStepState extends State<ReleaseStep> {
                         SizedBox(
                           width: 18,
                           height: 18,
-                          // The theme's track is nearly white: behind a white
-                          // ring it hides that anything is turning.
                           child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: ink,
-                            backgroundColor: ink.withValues(alpha: 0.3),
-                          ),
+                              strokeWidth: 2, color: ink),
                         ),
                         const SizedBox(width: AppSpace.sm),
                       ],

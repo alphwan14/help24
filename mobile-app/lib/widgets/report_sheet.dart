@@ -351,7 +351,7 @@ class _ReportSheetState extends State<ReportSheet> {
                   ? SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: c.contentOnAction),
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Text('Submit Report'),
             ),

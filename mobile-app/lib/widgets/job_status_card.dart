@@ -501,7 +501,7 @@ class JobStatusCardState extends State<JobStatusCard> with WidgetsBindingObserve
             child: FilledButton.icon(
               onPressed: _actionLoading ? null : _securePayment,
               icon: _actionLoading
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(AppIcons.escrow, size: 17),
               label: Text(_actionLoading ? 'Loading…' : 'Secure Payment'),
               style: FilledButton.styleFrom(

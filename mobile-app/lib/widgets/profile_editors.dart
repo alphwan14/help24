@@ -172,7 +172,7 @@ class _NameEditorSheetState extends State<_NameEditorSheet> {
                 ? const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Text('Save name'),
           ),
@@ -575,7 +575,7 @@ class _BioEditorSheetState extends State<_BioEditorSheet> {
                 ? const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Text('Save'),
           ),
