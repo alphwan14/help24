@@ -135,6 +135,8 @@ class _PayCarrierState extends State<PayCarrier>
                   borderRadius: AppRadius.mdAll,
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
+                    splashColor: c.contentOnAction.withValues(alpha: 0.14),
+                    highlightColor: Colors.transparent,
                     onTap: press,
                     child: Stack(
                       fit: StackFit.expand,

@@ -248,6 +248,10 @@ class _ReleaseStepState extends State<ReleaseStep> {
           child: child,
         ),
         child: InkWell(
+          // The default press colour is a pale grey, which made a green button
+          // look switched off for half a second.
+          splashColor: Colors.white.withValues(alpha: 0.14),
+          highlightColor: Colors.transparent,
           onTap: pressable ? _press : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
@@ -264,8 +268,13 @@ class _ReleaseStepState extends State<ReleaseStep> {
                         SizedBox(
                           width: 18,
                           height: 18,
+                          // The theme's track is nearly white: behind a white
+                          // ring it hides that anything is turning.
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: ink),
+                            strokeWidth: 2,
+                            color: ink,
+                            backgroundColor: ink.withValues(alpha: 0.3),
+                          ),
                         ),
                         const SizedBox(width: AppSpace.sm),
                       ],

@@ -127,6 +127,10 @@ void main() {
     await tester.tap(find.text('Release KES 3,000'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Releasing'), findsOneWidget);
+    // White on the theme's near-white track looked like a ring standing still.
+    final ring = tester
+        .widget<CircularProgressIndicator>(find.byType(CircularProgressIndicator));
+    expect(ring.backgroundColor!.a, lessThan(ring.color!.a / 2));
     await tester.tap(find.text('Releasing'), warnIfMissed: false);
     await tester.pump(const Duration(milliseconds: 400));
     expect(sent, 1);
