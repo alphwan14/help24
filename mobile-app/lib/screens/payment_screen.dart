@@ -707,7 +707,7 @@ class _Details extends StatelessWidget {
             borderRadius: AppRadius.lgAll,
             border: Border.all(color: borderColor),
           ),
-          child: _breakdown(),
+          child: _breakdown(AppColors.of(context).positiveText),
         ),
 
         // Materials Advance: offered only when the server said this job
@@ -734,7 +734,7 @@ class _Details extends StatelessWidget {
   /// The job, the fee and the total, all from the quote. While it loads, the
   /// rows wait; if it failed, the reason and a retry take their place. Never
   /// a number this screen worked out itself.
-  Widget _breakdown() {
+  Widget _breakdown(Color positive) {
     final q = quote;
     if (q == null && quoteError != null) {
       return Column(
@@ -786,8 +786,7 @@ class _Details extends StatelessWidget {
             'Repeat job with this provider: '
             '${formatPriceDisplay(q.fee.toDouble())} instead of '
             '${formatPriceDisplay((q.standardFee ?? calculatePlatformFee(q.jobAmount.toDouble())).toDouble())}.',
-            style: const TextStyle(
-                color: AppTheme.successGreen, fontSize: 12.5, height: 1.4),
+            style: TextStyle(color: positive, fontSize: 12.5, height: 1.4),
           ),
         ],
         // Whitespace, not a rule, sets the total apart.
@@ -804,8 +803,8 @@ class _Details extends StatelessWidget {
             const SizedBox(width: AppSpace.sm),
             Text(
               formatPriceDisplay(q.total.toDouble()),
-              style: const TextStyle(
-                  color: AppTheme.successGreen,
+              style: TextStyle(
+                  color: positive,
                   fontSize: 20,
                   fontWeight: FontWeight.w800),
             ),
