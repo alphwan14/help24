@@ -30,6 +30,19 @@ class JobLifecycle {
 
   bool get isClient => viewerRole == 'client';
 
+  /// What approving this job sends the provider: the whole job price (the
+  /// Help24 fee is paid on top of it), less materials money already sent.
+  /// Mirrors MaterialsAdvanceService.prepareFinalPayout: an advance that was
+  /// never sent is cancelled there and the full price goes.
+  double get leftToRelease {
+    final advance = materialsAdvance;
+    final sent = advance != null &&
+            (advance.status == 'sending' || advance.status == 'paid_out')
+        ? advance.amount
+        : 0;
+    return (payment?.amount ?? 0) - sent;
+  }
+
   factory JobLifecycle.fromJson(Map<String, dynamic> j) {
     return JobLifecycle(
       post: LifecyclePost.fromJson(j['post'] as Map<String, dynamic>),

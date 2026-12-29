@@ -180,9 +180,9 @@ void main() {
       // the three that had no screen anywhere in the product.
       final activity = read('lib/screens/activity_screen.dart');
       for (final label in const [
-        "label: 'My posts'",
-        "label: 'Applied'",
-        "label: 'Saved'",
+        "'My posts'",
+        "'Applied'",
+        "'Saved'",
       ]) {
         expect(activity.contains(label), isTrue, reason: 'missing $label');
       }

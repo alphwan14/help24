@@ -2169,10 +2169,7 @@ class _PostScreenState extends State<PostScreen> {
                       const SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                        ),
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
                       const SizedBox(width: 12),
                       Text(_selectedImages.isEmpty ? 'Posting...' : 'Uploading...'),

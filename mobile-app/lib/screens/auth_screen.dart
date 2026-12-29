@@ -2684,8 +2684,10 @@ class _PrimaryButton extends StatelessWidget {
         style: ElevatedButton.styleFrom(
           backgroundColor: AppTheme.primaryAccent,
           foregroundColor: Colors.white,
+          // Working is not switched off: it keeps its colour, and the white ring
+          // on it can be seen.
           disabledBackgroundColor:
-              AppTheme.primaryAccent.withValues(alpha: 0.35),
+              AppTheme.primaryAccent.withValues(alpha: loading ? 1 : 0.35),
           disabledForegroundColor: Colors.white.withValues(alpha: 0.75),
           elevation: 0,
           shape: RoundedRectangleBorder(borderRadius: AppRadius.mdAll),

@@ -12,15 +12,18 @@ import '../utils/format_utils.dart';
 import '../utils/payment_utils.dart';
 import '../utils/payment_copy.dart';
 import '../utils/mpesa_failure_copy.dart';
+import '../utils/phone_utils.dart';
+import '../widgets/fade_swap.dart';
+import '../widgets/pay_carrier.dart';
 
 // ─── State machine ────────────────────────────────────────────────────────────
 
 enum PaymentState {
   idle,        // User has not clicked Pay
   initiating,  // API call in flight
-  stkSent,     // 201 received — prompt on the way (2 s, then auto → awaitingPin)
+  stkSent,     // 201 received — prompt on the way (2 s, then Cancel is offered)
   awaitingPin, // User must enter M-Pesa PIN (polling running)
-  processing,  // PIN entered, waiting for Daraja callback (poll ≥ 4)
+  processing,  // ~20 s without an answer. A clock, not a signal (poll ≥ 4)
   success,     // status = 'paid'
   failed,      // Rejected, cancelled, or API error
   expired,     // 2-minute timeout with no confirmation
@@ -43,6 +46,12 @@ extension _PaymentStateX on PaymentState {
 
 // ─── PaymentScreen ────────────────────────────────────────────────────────────
 
+/// ONE PAGE FOR THE WHOLE PAYMENT.
+///
+/// What is being paid for, and how much, stays where it is from the first look
+/// to the receipt. Only the button and the line under it change ([PayCarrier],
+/// [PayWords]). It used to be seven different pages, and the amount was on none
+/// of the ones shown while the money was moving.
 class PaymentScreen extends StatefulWidget {
   final String postId;
   final String postTitle;
@@ -62,14 +71,31 @@ class PaymentScreen extends StatefulWidget {
     required this.amount,
     required this.buyerUserId,
     required this.buyerPhone,
+    @visibleForTesting this.fetchQuote = MpesaService.fetchQuote,
+    @visibleForTesting this.fetchAdvance =
+        MpesaService.fetchMaterialsAdvanceQuote,
+    @visibleForTesting this.startPayment = MpesaService.initiatePayment,
+    @visibleForTesting this.pollStatus = MpesaService.pollPaymentStatus,
   });
+
+  final Future<PaymentQuote> Function(
+      {required String postId, required String userId}) fetchQuote;
+  final Future<MaterialsAdvanceQuote?> Function(
+      {required String postId, required String userId}) fetchAdvance;
+  final Future<PaymentInitResult> Function({
+    required String postId,
+    required String buyerUserId,
+    required String buyerPhone,
+    bool materialsAdvance,
+    int? expectedTotal,
+  }) startPayment;
+  final Future<PaymentStatusResult> Function(String postId) pollStatus;
 
   @override
   State<PaymentScreen> createState() => _PaymentScreenState();
 }
 
-class _PaymentScreenState extends State<PaymentScreen>
-    with SingleTickerProviderStateMixin {
+class _PaymentScreenState extends State<PaymentScreen> {
   // ── State machine ─────────────────────────────────────────────────────────
   PaymentState _state = PaymentState.idle;
   String? _errorMessage;
@@ -103,10 +129,6 @@ class _PaymentScreenState extends State<PaymentScreen>
   bool _testStkLoading = false;
   final _testPhoneController = TextEditingController(text: '254708374149');
 
-  // ── Animation ─────────────────────────────────────────────────────────────
-  late final AnimationController _pulseController;
-  late final Animation<double> _pulseAnim;
-
   // ── The price, from the server ─────────────────────────────────────────────
   /// GET /mpesa/quote. The total, the fee and whether it is a repeat job's
   /// fee all come from here, the same rule the server charges by, so the
@@ -114,6 +136,10 @@ class _PaymentScreenState extends State<PaymentScreen>
   /// stays off until it arrives; if it cannot, the screen says so.
   PaymentQuote? _quote;
   String? _quoteError;
+
+  /// Which attempt this is. An answer about an earlier one that failed must
+  /// not end the one now running.
+  int _attempt = 0;
 
   double get _total => (_quote?.total ?? 0).toDouble();
 
@@ -128,13 +154,6 @@ class _PaymentScreenState extends State<PaymentScreen>
   @override
   void initState() {
     super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..repeat(reverse: true);
-    _pulseAnim = Tween<double>(begin: 0.85, end: 1.0).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
     _loadQuote();
     if (widget.amount >= _advanceMinJob) _loadAdvanceQuote();
   }
@@ -147,7 +166,7 @@ class _PaymentScreenState extends State<PaymentScreen>
       });
     }
     try {
-      final quote = await MpesaService.fetchQuote(
+      final quote = await widget.fetchQuote(
         postId: widget.postId,
         userId: widget.buyerUserId,
       );
@@ -160,8 +179,31 @@ class _PaymentScreenState extends State<PaymentScreen>
     }
   }
 
+  /// The total may be why it failed (it changed), so read it again, without
+  /// taking the price off the page or the button away. Paying meanwhile is
+  /// safe: the server refuses a total that is no longer right.
+  Future<void> _requote() async {
+    if (_quote == null) return _loadQuote();
+    try {
+      final quote = await widget.fetchQuote(
+        postId: widget.postId,
+        userId: widget.buyerUserId,
+      );
+      // Never under a payment already moving, or one that went through: the
+      // amount on the page is the one that was agreed to.
+      if (!mounted ||
+          _state.blocksNav ||
+          _state == PaymentState.success) {
+        return;
+      }
+      setState(() => _quote = quote);
+    } catch (e) {
+      debugPrint('[PAYMENT][PaymentSM] requote failed: $e');
+    }
+  }
+
   Future<void> _loadAdvanceQuote() async {
-    final quote = await MpesaService.fetchMaterialsAdvanceQuote(
+    final quote = await widget.fetchAdvance(
       postId: widget.postId,
       userId: widget.buyerUserId,
     );
@@ -173,7 +215,6 @@ class _PaymentScreenState extends State<PaymentScreen>
   void dispose() {
     _pollTimer?.cancel();
     _autoAdvanceTimer?.cancel();
-    _pulseController.dispose();
     _testPhoneController.dispose();
     super.dispose();
   }
@@ -188,6 +229,9 @@ class _PaymentScreenState extends State<PaymentScreen>
       if (error != null) _errorMessage = error;
       if (receipt != null) _mpesaReceipt = receipt;
     });
+    if (next == PaymentState.failed || next == PaymentState.expired) {
+      unawaited(_requote());
+    }
   }
 
   // ─── Main flow ─────────────────────────────────────────────────────────────
@@ -217,10 +261,18 @@ class _PaymentScreenState extends State<PaymentScreen>
     final quote = _quote;
     if (quote == null || quote.awaitingProvider) return;
 
+    // This may be a second attempt, straight from the page the first one left.
+    _pollTimer?.cancel();
+    _autoAdvanceTimer?.cancel();
+    _attempt++;
+    _errorMessage = null;
+    _mpesaReceipt = null;
+    _checkoutRequestId = null;
+    _testStkResult = null;
     _transition(PaymentState.initiating);
 
     try {
-      final result = await MpesaService.initiatePayment(
+      final result = await widget.startPayment(
         postId: widget.postId,
         buyerUserId: widget.buyerUserId,
         buyerPhone: widget.buyerPhone,
@@ -231,7 +283,7 @@ class _PaymentScreenState extends State<PaymentScreen>
       debugPrint('[PaymentSM] checkoutRequestId=$_checkoutRequestId');
       // 201 received — STK is on the way.
       _transition(PaymentState.stkSent);
-      // Auto-advance to AWAITING_PIN after 2 s so user reads the confirmation.
+      // Cancel appears after 2 s, once the prompt has had time to arrive.
       _autoAdvanceTimer = Timer(const Duration(seconds: 2), () {
         if (!mounted || _state != PaymentState.stkSent) return;
         _transition(PaymentState.awaitingPin);
@@ -266,6 +318,7 @@ class _PaymentScreenState extends State<PaymentScreen>
     // already waiting against.
     final tuning = _tuning;
     final processingThreshold = _processingThreshold;
+    final attempt = _attempt;
     _pollTimer = Timer.periodic(tuning.pollInterval, (_) async {
       if (!mounted || _state.isTerminal) {
         _pollTimer?.cancel();
@@ -288,13 +341,13 @@ class _PaymentScreenState extends State<PaymentScreen>
       }
 
       try {
-        final status = await MpesaService.pollPaymentStatus(widget.postId);
+        final status = await widget.pollStatus(widget.postId);
         if (!mounted || _state.isTerminal) return;
 
         if (status.isPaid) {
           _pollTimer?.cancel();
           _transition(PaymentState.success, receipt: status.mpesaReceipt);
-        } else if (status.isFailed) {
+        } else if (status.isFailed && attempt == _attempt) {
           _pollTimer?.cancel();
           debugPrint('[PAYMENT][PaymentSM] failed: ${status.failureReason}');
           _transition(PaymentState.failed,
@@ -307,11 +360,15 @@ class _PaymentScreenState extends State<PaymentScreen>
     });
   }
 
-  // ─── Retry ────────────────────────────────────────────────────────────────
+  // ─── Cancel ───────────────────────────────────────────────────────────────
 
-  void _retry() {
+  /// Stop waiting. The prompt on the phone is M-Pesa's and closes there.
+  void _cancel() {
+    // It fades out, and a tap on a fading Cancel must not undo what replaced it.
+    if (_state != PaymentState.awaitingPin) return;
     _pollTimer?.cancel();
     _autoAdvanceTimer?.cancel();
+    _attempt++;
     setState(() {
       _state = PaymentState.idle;
       _errorMessage = null;
@@ -320,8 +377,7 @@ class _PaymentScreenState extends State<PaymentScreen>
       _pollCount = 0;
       _testStkResult = null;
     });
-    // The total may be why it failed (it changed): show the current one.
-    _loadQuote();
+    unawaited(_requote());
   }
 
   // ─── Debug: dev force-success ─────────────────────────────────────────────
@@ -374,16 +430,11 @@ class _PaymentScreenState extends State<PaymentScreen>
         body: SafeArea(
           child: Stack(
             children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 300),
-                switchInCurve: Curves.easeOut,
-                switchOutCurve: Curves.easeIn,
-                child: _buildBody(isDark, textPrimary, textSecondary),
-              ),
+              _buildBody(isDark, textPrimary, textSecondary),
               // ⚠️  DEV-only debug overlay — never visible in release builds.
               if (kDebugMode && _state.blocksNav)
                 Positioned(
-                  bottom: 16,
+                  top: 8,
                   right: 16,
                   child: _DevForceSuccessButton(
                     checkoutRequestId: _checkoutRequestId,
@@ -398,104 +449,151 @@ class _PaymentScreenState extends State<PaymentScreen>
   }
 
   Widget _buildBody(bool isDark, Color textPrimary, Color textSecondary) {
-    switch (_state) {
-      case PaymentState.idle:
-        return _IdleView(
-          key: const ValueKey('idle'),
-          title: widget.postTitle,
-          quote: _quote,
-          quoteError: _quoteError,
-          onRetryQuote: _loadQuote,
-          onPay: _submit,
-          advanceAmount: _advanceQuote?.advanceAmount,
-          useAdvance: _useAdvance,
-          onUseAdvanceChanged: (v) => setState(() => _useAdvance = v),
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-          isDark: isDark,
-        );
+    final held = _state == PaymentState.success;
+    final open = !_state.blocksNav && !held;
+    final details = Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Details(
+            title: widget.postTitle,
+            quote: _quote,
+            quoteError: _quoteError,
+            onRetryQuote: _loadQuote,
+            held: held,
+            advanceAmount: _advanceQuote?.advanceAmount,
+            useAdvance: _useAdvance,
+            advanceLocked: !open,
+            onUseAdvanceChanged: (v) => setState(() => _useAdvance = v),
+            textPrimary: textPrimary,
+            textSecondary: textSecondary,
+            isDark: isDark,
+          ),
+          if (kDebugMode && _state == PaymentState.failed)
+            _DebugStkPanel(
+              phone: _testPhoneController,
+              loading: _testStkLoading,
+              result: _testStkResult,
+              onRun: _runTestStk,
+              realTotal: _total,
+              textSecondary: textSecondary,
+              background: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+            ),
+        ],
+      ),
+    );
+    final foot = _buildFoot(held: held, open: open);
+    return LayoutBuilder(builder: (context, box) {
+      final footHeight = PayCarrier.heightOf(context) +
+          PayWords.heightOf(context) +
+          _actionHeight +
+          32;
+      // A phone on its side has no room for a foot that stays put.
+      if (box.maxHeight < footHeight + 160) {
+        return SingleChildScrollView(child: Column(children: [details, foot]));
+      }
+      return Column(
+        children: [
+          Expanded(child: SingleChildScrollView(child: details)),
+          // It outgrows this only with very large text and a long reason.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: box.maxHeight * 0.8),
+            child: SingleChildScrollView(child: foot),
+          ),
+        ],
+      );
+    });
+  }
 
-      case PaymentState.initiating:
-        return _StatusView(
-          key: const ValueKey('initiating'),
-          icon: AppIcons.escrow,
-          iconColor: AppTheme.primaryAccent,
-          title: 'Initiating secure payment…',
-          subtitle: 'Connecting to M-Pesa. Please wait.',
-          showSpinner: true,
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-        );
+  static const double _actionHeight = 48;
 
-      case PaymentState.stkSent:
-        return _StatusView(
-          key: const ValueKey('stk_sent'),
-          icon: AppIcons.stkPrompt,
-          iconColor: AppTheme.primaryAccent,
-          title: 'STK sent to your phone',
-          subtitle: 'A payment prompt is on the way to ${widget.buyerPhone}.',
-          showSpinner: true,
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-        );
-
-      case PaymentState.awaitingPin:
-        return _AwaitingPinView(
-          key: const ValueKey('awaiting_pin'),
-          phone: widget.buyerPhone,
-          onCancel: _retry,
-          pulseAnim: _pulseAnim,
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-        );
-
-      case PaymentState.processing:
-        return _StatusView(
-          key: const ValueKey('processing'),
-          icon: AppIcons.pending,
-          iconColor: AppTheme.warningOrange,
-          title: 'Confirming payment…',
-          subtitle: 'Waiting for M-Pesa confirmation. Do not close this screen.',
-          showSpinner: true,
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-        );
-
-      case PaymentState.success:
-        return _SuccessView(
-          key: const ValueKey('success'),
-          total: _total,
-          receipt: _mpesaReceipt,
-          onDone: () => Navigator.of(context).pop(true),
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-        );
-
-      case PaymentState.failed:
-        return _FailedView(
-          key: const ValueKey('failed'),
-          message: _errorMessage ?? 'Payment failed. Please try again.',
-          onRetry: _retry,
-          onCancel: () => Navigator.of(context).pop(false),
-          testPhoneController: _testPhoneController,
-          testStkLoading: _testStkLoading,
-          testStkResult: _testStkResult,
-          onRunTestStk: _runTestStk,
-          realTotal: _total,
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-          isDark: isDark,
-        );
-
-      case PaymentState.expired:
-        return _ExpiredView(
-          key: const ValueKey('expired'),
-          onRetry: _retry,
-          onCancel: () => Navigator.of(context).pop(false),
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-        );
-    }
+  /// The part that changes: the button, what is happening, and what can be
+  /// done about it.
+  Widget _buildFoot({required bool held, required bool open}) {
+    final quote = _quote;
+    final phone = localPhone(widget.buyerPhone);
+    final advance = _useAdvance && _advanceQuote != null;
+    final awaiting = quote?.awaitingProvider ?? false;
+    final (String title, String? detail) = switch (_state) {
+      PaymentState.idle when awaiting => (
+          PayCopy.notYetTitle,
+          PayCopy.notYetDetail,
+        ),
+      PaymentState.idle => (
+          PayCopy.readyTitle(advance: advance),
+          PayCopy.readyDetail(phone),
+        ),
+      PaymentState.initiating => (
+          PayCopy.contactingTitle,
+          PayCopy.contactingDetail,
+        ),
+      PaymentState.stkSent || PaymentState.awaitingPin => (
+          PayCopy.pinTitle,
+          PayCopy.pinDetail(phone),
+        ),
+      PaymentState.processing => (
+          PayCopy.waitingTitle,
+          PayCopy.waitingDetail(phone),
+        ),
+      PaymentState.success => (
+          PayCopy.heldTitle(advance: advance),
+          _mpesaReceipt == null ? null : PayCopy.heldDetail(_mpesaReceipt!),
+        ),
+      PaymentState.failed => (
+          _errorMessage ?? MpesaFailureCopy.notCompleted,
+          null,
+        ),
+      PaymentState.expired => (PayCopy.expiredTitle, PayCopy.expiredDetail),
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PayCarrier(
+            phase: held
+                ? PayPhase.held
+                : open
+                    ? PayPhase.ready
+                    : PayPhase.working,
+            label: held
+                ? PayCopy.held(_total)
+                : quote == null
+                    ? 'Pay'
+                    : PayCopy.button(_total),
+            onPay: quote == null || awaiting ? null : _submit,
+          ),
+          const SizedBox(height: AppSpace.md),
+          PayWords(
+            title: title,
+            detail: detail,
+            problem: _state == PaymentState.failed,
+          ),
+          // Its place is kept, so the button does not move when it appears.
+          SizedBox(
+            height: _actionHeight,
+            width: double.infinity,
+            child: FadeSwap(
+              subject: _state,
+              child: switch (_state) {
+                PaymentState.awaitingPin => TextButton(
+                    key: const ValueKey('cancel'),
+                    onPressed: _cancel,
+                    child: const Text('Cancel'),
+                  ),
+                PaymentState.success => FilledButton(
+                    key: const ValueKey('done'),
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Done'),
+                  ),
+                _ => const SizedBox.shrink(key: ValueKey('none')),
+              },
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   // ─── Debug: sandbox test ──────────────────────────────────────────────────
@@ -510,34 +608,39 @@ class _PaymentScreenState extends State<PaymentScreen>
   }
 }
 
-// ─── Sub-views (each is its own StatelessWidget for clean keys) ───────────────
+// ─── What is being paid for ───────────────────────────────────────────────────
 
-class _IdleView extends StatelessWidget {
+class _Details extends StatelessWidget {
   final String title;
 
   /// Null while loading, or when it could not be loaded ([quoteError]).
   final PaymentQuote? quote;
   final String? quoteError;
   final VoidCallback onRetryQuote;
-  final VoidCallback onPay;
+
+  /// The money has arrived, so the total is no longer something to do.
+  final bool held;
 
   /// Set when this job qualifies for Materials Advance; null hides the option.
   final int? advanceAmount;
   final bool useAdvance;
+
+  /// Part of what was agreed, once the payment has started.
+  final bool advanceLocked;
   final ValueChanged<bool> onUseAdvanceChanged;
   final Color textPrimary;
   final Color textSecondary;
   final bool isDark;
 
-  const _IdleView({
-    super.key,
+  const _Details({
     required this.title,
     required this.quote,
     required this.quoteError,
     required this.onRetryQuote,
-    required this.onPay,
+    required this.held,
     required this.advanceAmount,
     required this.useAdvance,
+    required this.advanceLocked,
     required this.onUseAdvanceChanged,
     required this.textPrimary,
     required this.textSecondary,
@@ -549,83 +652,71 @@ class _IdleView extends StatelessWidget {
     final cardBg = isDark ? AppTheme.darkCard : AppTheme.lightCard;
     final borderColor = isDark ? AppTheme.darkBorder : AppTheme.lightBorder;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Service card
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: AppRadius.lgAll,
-              border: Border.all(color: borderColor),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryAccent.withValues(alpha: 0.12),
-                    borderRadius: AppRadius.mdAll,
-                  ),
-                  child: const Icon(AppIcons.listing,
-                      color: AppTheme.primaryAccent, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                            color: textPrimary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text('Service offering',
-                          style: TextStyle(color: textSecondary, fontSize: 12)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Service card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: AppRadius.lgAll,
+            border: Border.all(color: borderColor),
           ),
-          const SizedBox(height: 14),
-
-          // Cost breakdown
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: AppRadius.lgAll,
-              border: Border.all(color: borderColor),
-            ),
-            child: _breakdown(),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryAccent.withValues(alpha: 0.12),
+                  borderRadius: AppRadius.mdAll,
+                ),
+                child: const Icon(AppIcons.listing,
+                    color: AppTheme.primaryAccent, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                          color: textPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text('Service offering',
+                        style: TextStyle(color: textSecondary, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
           ),
+        ),
+        const SizedBox(height: 14),
+
+        // Cost breakdown
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: AppRadius.lgAll,
+            border: Border.all(color: borderColor),
+          ),
+          child: _breakdown(AppColors.of(context).positiveText),
+        ),
+
+        // Materials Advance: offered only when the server said this job
+        // qualifies (KES 10,000+, verified provider). Same total either way.
+        if (advanceAmount != null) ...[
           const SizedBox(height: 14),
-
-          // Hire again: nothing to pay until the provider says yes.
-          if (quote?.awaitingProvider == true) ...[
-            _InfoBanner(
-              icon: AppIcons.pending,
-              color: AppTheme.warningOrange,
-              text: "The provider hasn't accepted this request yet. "
-                  "You can pay once they do; we'll let you know.",
-              textSecondary: textSecondary,
-            ),
-            const SizedBox(height: 14),
-          ],
-
-          // Materials Advance: offered only when the server said this job
-          // qualifies (KES 10,000+, verified provider). Same total either way.
-          if (advanceAmount != null) ...[
-            _MaterialsAdvanceOption(
+          IgnorePointer(
+            ignoring: advanceLocked,
+            child: _MaterialsAdvanceOption(
               advanceAmount: advanceAmount!,
               value: useAdvance,
               onChanged: onUseAdvanceChanged,
@@ -634,73 +725,16 @@ class _IdleView extends StatelessWidget {
               background: cardBg,
               border: borderColor,
             ),
-            const SizedBox(height: 14),
-          ],
-
-          // Info banners
-          _InfoBanner(
-            icon: AppIcons.device,
-            color: AppTheme.primaryAccent,
-            text: 'An M-Pesa prompt will be sent to your registered number to authorise this payment.',
-            textSecondary: textSecondary,
-          ),
-          const SizedBox(height: 10),
-          _InfoBanner(
-            icon: AppIcons.locked,
-            color: AppTheme.successGreen,
-            text: useAdvance && advanceAmount != null
-                ? 'Help24 holds your payment. ${formatPriceDisplay(advanceAmount!.toDouble())} goes to your provider only when you tap Send materials money; the rest is released when you approve the work.'
-                : 'Your payment is held securely and only released when the job is completed.',
-            textSecondary: textSecondary,
-          ),
-          const SizedBox(height: 28),
-
-          // Pay button
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton(
-              onPressed: _payable ? onPay : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryAccent,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                    borderRadius: AppRadius.mdAll),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(AppIcons.escrow, size: 18),
-                  const SizedBox(width: 8),
-                  Text(
-                    _payable
-                        ? 'Pay ${formatPriceDisplay(quote!.total.toDouble())} Securely'
-                        : 'Pay Securely',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 15),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Center(
-            child: Text('Payment protected with M-Pesa',
-                style: TextStyle(color: textSecondary, fontSize: 12)),
           ),
         ],
-      ),
+      ],
     );
   }
-
-  /// Pay is on only with the server's numbers in hand and nobody to wait for.
-  bool get _payable => quote != null && !quote!.awaitingProvider;
 
   /// The job, the fee and the total, all from the quote. While it loads, the
   /// rows wait; if it failed, the reason and a retry take their place. Never
   /// a number this screen worked out itself.
-  Widget _breakdown() {
+  Widget _breakdown(Color positive) {
     final q = quote;
     if (q == null && quoteError != null) {
       return Column(
@@ -752,24 +786,25 @@ class _IdleView extends StatelessWidget {
             'Repeat job with this provider: '
             '${formatPriceDisplay(q.fee.toDouble())} instead of '
             '${formatPriceDisplay((q.standardFee ?? calculatePlatformFee(q.jobAmount.toDouble())).toDouble())}.',
-            style: const TextStyle(
-                color: AppTheme.successGreen, fontSize: 12.5, height: 1.4),
+            style: TextStyle(color: positive, fontSize: 12.5, height: 1.4),
           ),
         ],
         // Whitespace, not a rule, sets the total apart.
         const SizedBox(height: AppSpace.xl),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Total to secure',
-                style: TextStyle(
-                    color: textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700)),
+            Expanded(
+              child: Text(held ? 'Total secured' : 'Total to secure',
+                  style: TextStyle(
+                      color: textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700)),
+            ),
+            const SizedBox(width: AppSpace.sm),
             Text(
               formatPriceDisplay(q.total.toDouble()),
-              style: const TextStyle(
-                  color: AppTheme.successGreen,
+              style: TextStyle(
+                  color: positive,
                   fontSize: 20,
                   fontWeight: FontWeight.w800),
             ),
@@ -847,552 +882,106 @@ class _MaterialsAdvanceOption extends StatelessWidget {
   }
 }
 
-// Generic status view (initiating, stk_sent, processing)
-class _StatusView extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final bool showSpinner;
-  final Color textPrimary;
+/// ⚠️  DEV ONLY: a KES 1 prompt from the sandbox, under a failed payment.
+class _DebugStkPanel extends StatelessWidget {
+  final TextEditingController phone;
+  final bool loading;
+  final Map<String, dynamic>? result;
+  final void Function({bool useRealAmount}) onRun;
+  final double realTotal;
   final Color textSecondary;
+  final Color background;
 
-  const _StatusView({
-    super.key,
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.showSpinner,
-    required this.textPrimary,
+  const _DebugStkPanel({
+    required this.phone,
+    required this.loading,
+    required this.result,
+    required this.onRun,
+    required this.realTotal,
     required this.textSecondary,
+    required this.background,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+    return Column(
+      children: [
+        const SizedBox(height: AppSpace.xxxl),
+        Text('DEBUG: Sandbox STK test',
+            style: TextStyle(
+                color: textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600)),
+        const SizedBox(height: 10),
+        TextField(
+          controller: phone,
+          keyboardType: TextInputType.phone,
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(
+            labelText: 'Phone (254XXXXXXXXX)',
+            labelStyle: TextStyle(fontSize: 12, color: textSecondary),
+            isDense: true,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(26),
-              decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: loading ? null : () => onRun(),
+                icon: loading
+                    ? const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(AppIcons.devTestSmall, size: 14),
+                label: const Text('Test KES 1', style: TextStyle(fontSize: 11)),
               ),
-              child: Icon(icon, color: iconColor, size: 48),
             ),
-            const SizedBox(height: 28),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: textPrimary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 20),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: textSecondary, fontSize: 14, height: 1.5),
-            ),
-            if (showSpinner) ...[
-              const SizedBox(height: 32),
-              SizedBox(
-                width: 26,
-                height: 26,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2.5, color: iconColor),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: loading ? null : () => onRun(useRealAmount: true),
+                icon: loading
+                    ? const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(AppIcons.devTestReal, size: 14),
+                label: Text('Test ${formatPriceDisplay(realTotal)}',
+                    style: const TextStyle(fontSize: 11)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.warningOrange,
+                  side: const BorderSide(color: AppTheme.warningOrange),
+                ),
               ),
-            ],
+            ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// Awaiting PIN — distinct because it has a pulsing phone + cancel button
-class _AwaitingPinView extends StatelessWidget {
-  final String phone;
-  final VoidCallback onCancel;
-  final Animation<double> pulseAnim;
-  final Color textPrimary;
-  final Color textSecondary;
-
-  const _AwaitingPinView({
-    super.key,
-    required this.phone,
-    required this.onCancel,
-    required this.pulseAnim,
-    required this.textPrimary,
-    required this.textSecondary,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          ScaleTransition(
-            scale: pulseAnim,
-            child: Container(
-              padding: const EdgeInsets.all(28),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryAccent.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(AppIcons.device,
-                  color: AppTheme.primaryAccent, size: 52),
-            ),
-          ),
-          const SizedBox(height: 28),
-          Text(
-            'Enter Your M-Pesa PIN',
-            style: TextStyle(
-                color: textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 22),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'An M-Pesa prompt was sent to $phone.\nEnter your PIN on your phone to complete the payment.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: textSecondary, fontSize: 14, height: 1.55),
-          ),
-          const SizedBox(height: 32),
-          const SizedBox(
-            width: 26,
-            height: 26,
-            child: CircularProgressIndicator(
-                strokeWidth: 2.5, color: AppTheme.primaryAccent),
-          ),
+        if (result != null) ...[
           const SizedBox(height: 10),
-          Text('Waiting for your PIN…',
-              style: TextStyle(color: textSecondary, fontSize: 13)),
-          const SizedBox(height: 48),
-          TextButton(
-            onPressed: onCancel,
-            child: const Text('Cancel',
-                style: TextStyle(color: AppTheme.errorRed, fontSize: 14)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// Success view with escrow badge
-class _SuccessView extends StatelessWidget {
-  final double total;
-  final String? receipt;
-  final VoidCallback onDone;
-  final Color textPrimary;
-  final Color textSecondary;
-
-  const _SuccessView({
-    super.key,
-    required this.total,
-    required this.receipt,
-    required this.onDone,
-    required this.textPrimary,
-    required this.textSecondary,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
           Container(
-            padding: const EdgeInsets.all(24),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppTheme.successGreen.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(AppIcons.successFilled,
-                color: AppTheme.successGreen, size: 56),
-          ),
-          const SizedBox(height: 28),
-          Text(
-            'Payment Secured',
-            style: TextStyle(
-                color: textPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: 22),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '${formatPriceDisplay(total)} is held safely by Help24.\nIt is released to the provider when you approve the completed job.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: textSecondary, fontSize: 14, height: 1.55),
-          ),
-
-          // Escrow badge
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppTheme.successGreen.withValues(alpha: 0.1),
+              color: background,
               borderRadius: AppRadius.mdAll,
-              border: Border.all(
-                  color: AppTheme.successGreen.withValues(alpha: 0.3)),
             ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(AppIcons.escrow,
-                    size: 15, color: AppTheme.successGreen),
-                SizedBox(width: 8),
-                Text(
-                  'Payment Protected',
-                  style: TextStyle(
-                      color: AppTheme.successGreen,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-
-          // Receipt
-          if (receipt != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppTheme.successGreen.withValues(alpha: 0.06),
-                borderRadius: AppRadius.mdAll,
-                border: Border.all(
-                    color: AppTheme.successGreen.withValues(alpha: 0.2)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(AppIcons.receipt,
-                      size: 14, color: AppTheme.successGreen),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Receipt: $receipt',
-                    style: const TextStyle(
-                        color: AppTheme.successGreen,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 48),
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton(
-              onPressed: onDone,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.successGreen,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                    borderRadius: AppRadius.mdAll),
-              ),
-              child: const Text('Done',
-                  style:
-                      TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            child: SelectableText(
+              result.toString(),
+              style: const TextStyle(
+                  fontFamily: 'monospace', fontSize: 11, height: 1.5),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// Failed view
-class _FailedView extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  final VoidCallback onCancel;
-  final TextEditingController testPhoneController;
-  final bool testStkLoading;
-  final Map<String, dynamic>? testStkResult;
-  final void Function({bool useRealAmount}) onRunTestStk;
-  final double realTotal;
-  final Color textPrimary;
-  final Color textSecondary;
-  final bool isDark;
-
-  const _FailedView({
-    super.key,
-    required this.message,
-    required this.onRetry,
-    required this.onCancel,
-    required this.testPhoneController,
-    required this.testStkLoading,
-    required this.testStkResult,
-    required this.onRunTestStk,
-    required this.realTotal,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.isDark,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cardBg = isDark ? AppTheme.darkCard : AppTheme.lightCard;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: AppTheme.errorRed.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(AppIcons.error,
-                color: AppTheme.errorRed, size: 56),
-          ),
-          const SizedBox(height: 24),
-          Text('Payment Failed',
-              style: TextStyle(
-                  color: textPrimary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 22)),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                color: textSecondary, fontSize: 14, height: 1.55),
-          ),
-          const SizedBox(height: 36),
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton(
-              onPressed: onRetry,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryAccent,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                    borderRadius: AppRadius.mdAll),
-              ),
-              child: const Text('Try Again',
-                  style:
-                      TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextButton(
-            onPressed: onCancel,
-            child: Text('Cancel',
-                style: TextStyle(color: textSecondary, fontSize: 14)),
-          ),
-
-          // Debug panel — sandbox only
-          if (kDebugMode) ...[
-            const SizedBox(height: AppSpace.xxxl),
-            Text('DEBUG: Sandbox STK test',
-                style: TextStyle(
-                    color: textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600)),
-            const SizedBox(height: 10),
-            TextField(
-              controller: testPhoneController,
-              keyboardType: TextInputType.phone,
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(
-                labelText: 'Phone (254XXXXXXXXX)',
-                labelStyle: TextStyle(fontSize: 12, color: textSecondary),
-                isDense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: testStkLoading ? null : () => onRunTestStk(),
-                    icon: testStkLoading
-                        ? const SizedBox(width: 12, height: 12,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(AppIcons.devTestSmall, size: 14),
-                    label: const Text('Test KES 1',
-                        style: TextStyle(fontSize: 11)),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: testStkLoading
-                        ? null
-                        : () => onRunTestStk(useRealAmount: true),
-                    icon: testStkLoading
-                        ? const SizedBox(width: 12, height: 12,
-                            child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(AppIcons.devTestReal, size: 14),
-                    label: Text('Test ${formatPriceDisplay(realTotal)}',
-                        style: const TextStyle(fontSize: 11)),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTheme.warningOrange,
-                      side: const BorderSide(color: AppTheme.warningOrange),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (testStkResult != null) ...[
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: cardBg,
-                  borderRadius: AppRadius.mdAll,
-                ),
-                child: SelectableText(
-                  testStkResult.toString(),
-                  style: const TextStyle(
-                      fontFamily: 'monospace', fontSize: 11, height: 1.5),
-                ),
-              ),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// Expired view
-class _ExpiredView extends StatelessWidget {
-  final VoidCallback onRetry;
-  final VoidCallback onCancel;
-  final Color textPrimary;
-  final Color textSecondary;
-
-  const _ExpiredView({
-    super.key,
-    required this.onRetry,
-    required this.onCancel,
-    required this.textPrimary,
-    required this.textSecondary,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: AppTheme.warningOrange.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(AppIcons.expired,
-                color: AppTheme.warningOrange, size: 56),
-          ),
-          const SizedBox(height: 28),
-          Text('Payment Expired',
-              style: TextStyle(
-                  color: textPrimary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 22)),
-          const SizedBox(height: 12),
-          Text(
-            'The M-Pesa prompt timed out. If you were charged, check your M-Pesa messages and contact support.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: textSecondary, fontSize: 14, height: 1.55),
-          ),
-          const SizedBox(height: 48),
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton(
-              onPressed: onRetry,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryAccent,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                    borderRadius: AppRadius.mdAll),
-              ),
-              child: const Text('Try Again',
-                  style:
-                      TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextButton(
-            onPressed: onCancel,
-            child: Text('Cancel',
-                style: TextStyle(color: textSecondary, fontSize: 14)),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
 
 // ─── Shared small widgets ──────────────────────────────────────────────────────
-
-class _InfoBanner extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String text;
-  final Color textSecondary;
-
-  const _InfoBanner({
-    required this.icon,
-    required this.color,
-    required this.text,
-    required this.textSecondary,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.07),
-        borderRadius: AppRadius.mdAll,
-        border: Border.all(color: color.withValues(alpha: 0.22)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(text,
-                style:
-                    TextStyle(color: textSecondary, fontSize: 13, height: 1.45)),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 // ⚠️  DEV ONLY — force-success overlay button (kDebugMode gate in parent).
 // This widget is compiled away in release mode by the `if (kDebugMode)` guard.
@@ -1461,26 +1050,28 @@ class _BreakdownRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                  color: textPrimary, fontSize: isSmall ? 13 : 14),
-            ),
-            if (tooltip != null) ...[
-              const SizedBox(width: 4),
-              Tooltip(
-                message: tooltip!,
-                child: Icon(AppIcons.info,
-                    size: 13, color: textSecondary),
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                      color: textPrimary, fontSize: isSmall ? 13 : 14),
+                ),
               ),
+              if (tooltip != null) ...[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: tooltip!,
+                  child: Icon(AppIcons.info, size: 13, color: textSecondary),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
+        const SizedBox(width: AppSpace.sm),
         Text(
           value,
           style: TextStyle(

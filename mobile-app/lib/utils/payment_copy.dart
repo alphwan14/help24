@@ -62,6 +62,83 @@ class PaymentCopy {
       'Only jobs paid through Help24 earn reviews and count on your profile.';
 }
 
+/// Paying for a job, told to the customer while it happens.
+///
+/// TRUE IN CODE:
+///   - M-Pesa reports only the end of a payment (paid or failed). Nothing says
+///     the prompt was opened or a PIN was typed, so no line claims it was;
+///   - after about 20 seconds the wording changes because TIME has passed, and
+///     it says so: it asks whether the prompt came, and offers no progress;
+///   - the money is held until the customer approves the work, or sends the
+///     materials money when they chose that.
+class PayCopy {
+  PayCopy._();
+
+  static String button(double total) => 'Pay ${formatPriceDisplay(total)}';
+  static String held(double total) => '${formatPriceDisplay(total)} held by Help24';
+
+  static String readyTitle({required bool advance}) => advance
+      ? 'Held by Help24 until you send or approve it'
+      : 'Held by Help24 until you approve the work';
+  static String readyDetail(String phone) => 'An M-Pesa prompt will be sent to $phone.';
+
+  /// Hire again: nothing to pay until the provider says yes.
+  static const String notYetTitle = "The provider hasn't accepted yet";
+  static const String notYetDetail = "You can pay once they do. We'll let you know.";
+
+  static const String contactingTitle = 'Contacting M-Pesa';
+  static const String contactingDetail = 'Keep this page open.';
+
+  static const String pinTitle = 'Enter your M-Pesa PIN';
+  static String pinDetail(String phone) =>
+      'The prompt is on its way to $phone. Type your PIN there, never in Help24.';
+
+  static const String waitingTitle = 'Waiting for M-Pesa';
+  static String waitingDetail(String phone) =>
+      'If you entered your PIN, this page updates on its own. No prompt yet? '
+      'Check that $phone is on and has network.';
+
+  static String heldTitle({required bool advance}) => advance
+      ? 'It moves only when you send or approve it'
+      : 'Released only when you approve the work';
+  static String heldDetail(String receipt) => 'M-Pesa receipt $receipt';
+
+  static const String expiredTitle = "M-Pesa didn't answer in time";
+  static const String expiredDetail =
+      "If M-Pesa sent you a message saying you paid, don't pay again. Contact support.";
+}
+
+/// Releasing the payment when the work is done, told to the customer.
+///
+/// TRUE IN CODE:
+///   - the provider gets the whole job price, so the amount named is the amount
+///     sent (JobLifecycle.leftToRelease, less materials money already sent);
+///   - approving only STARTS the M-Pesa payout (EventProcessorService sends it
+///     moments later and retries), so the outcome says "on its way" and never
+///     "received";
+///   - there is no undo: a dispute raised once the payout has started cannot
+///     freeze it, and after it has arrived is refused (DisputesService).
+class ReleaseCopy {
+  ReleaseCopy._();
+
+  static const String approve = 'Approve and release';
+  static const String notYet = 'Not yet';
+  static const String noUndo = "Once it is sent, it can't be pulled back.";
+  static const String releasing = 'Releasing';
+  static const String released = 'Released';
+  static const String approved = 'Approved';
+
+  static String _who(String? provider) => provider ?? 'your provider';
+
+  static String question({required double amount, required String? provider, bool partSent = false}) =>
+      'Release ${partSent ? 'the remaining ' : ''}${formatPriceDisplay(amount)} to ${_who(provider)}?';
+
+  static String button(double amount) => 'Release ${formatPriceDisplay(amount)}';
+
+  static String onItsWay({required double amount, required String? provider}) =>
+      '${formatPriceDisplay(amount)} is on its way to ${_who(provider)}.';
+}
+
 /// Materials Advance, told to each side (backend/src/mpesa/advance.ts).
 ///
 /// On a job of KES 10,000 or more with a verified provider, the customer may

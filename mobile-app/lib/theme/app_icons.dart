@@ -266,15 +266,6 @@ class AppIcons {
   /// same.
   static const IconData escrow = Iconsax.lock;
 
-  /// The STK prompt arriving on the buyer's handset. A phone WITH a message
-  /// on it — [device] alone is just a handset and does not say that
-  /// something was sent to it.
-  static const IconData stkPrompt = Iconsax.device_message;
-
-  /// A payment window that ran out. Not [error] — nothing failed, the clock
-  /// simply expired and the buyer can start again.
-  static const IconData expired = Iconsax.timer_pause;
-
   // ── Trust & safety ────────────────────────────────────────────────────
   static const IconData verified = Iconsax.shield_tick;
 

@@ -13,6 +13,7 @@ import 'package:help24/services/place_name_cache.dart';
 import 'package:help24/theme/tokens.dart';
 import 'package:help24/widgets/chat/chat_bubbles.dart';
 import 'package:help24/widgets/chat/chat_chrome.dart';
+import 'package:help24/widgets/chat/lifted_message.dart';
 import 'package:help24/widgets/location_experience.dart';
 
 import 'support/chat_fixtures.dart';
@@ -377,7 +378,7 @@ void main() {
           mine: true,
           position: alone,
           state: ChatSendState.sent,
-          onLongPress: rects.add,
+          onLongPress: (bubble) => rects.add(LiftedMessage.boundsOf(bubble)!),
           bubble: KeyedSubtree(key: const ValueKey('bubble'), child: text(m)),
         ),
       ),

@@ -257,8 +257,7 @@ class _Form extends StatelessWidget {
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
+                      child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(AppIcons.check, size: 20),
               label: Text(
                 submitting ? 'Submitting…' : 'Mark as Complete',

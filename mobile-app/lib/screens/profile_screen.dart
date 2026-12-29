@@ -978,7 +978,7 @@ class _LoggedInProfile extends StatelessWidget {
                         child: SizedBox(
                           width: 32,
                           height: 32,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70),
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       ),
                       errorWidget: (_, __, ___) => Icon(
@@ -2023,7 +2023,7 @@ class _PaymentSettingsSheetState extends State<_PaymentSettingsSheet> {
             onPressed: _authenticating ? null : _authenticate,
             icon: _authenticating
                 ? const SizedBox(width: 18, height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(AppIcons.biometric, size: 18),
             label: Text(_authenticating ? 'Authenticating…' : 'Change Number'),
           ),
@@ -2093,7 +2093,7 @@ class _PaymentSettingsSheetState extends State<_PaymentSettingsSheet> {
             onPressed: _saving ? null : _save,
             child: _saving
                 ? const SizedBox(width: 20, height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    child: CircularProgressIndicator(strokeWidth: 2))
                 : const Text('Save Number'),
           ),
         ),
@@ -2476,8 +2476,7 @@ class _LocationSettingsSheetState extends State<_LocationSettingsSheet> {
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(AppIcons.currentLocation, size: 18),
                   label: Text(_refreshing ? 'Updating...' : 'Refresh Location'),

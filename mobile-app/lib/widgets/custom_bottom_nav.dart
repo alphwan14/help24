@@ -3,6 +3,7 @@ import '../theme/app_icons.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
 import '../theme/tokens.dart';
+import 'gliding_mark.dart';
 
 /// The bottom navigation bar.
 ///
@@ -13,8 +14,9 @@ import '../theme/tokens.dart';
 /// every screen.
 ///
 /// Now the active tab is marked ONCE — full-contrast content plus a short
-/// amber rule under the label. Everything else recedes. That is Deference:
-/// the bar says where you are and then gets out of the way.
+/// amber rule under the label, which glides to the next tab ([GlidingMark]).
+/// Everything else recedes. That is Deference: the bar says where you are and
+/// then gets out of the way.
 ///
 /// The centre button lost its gradient and its coloured shadow. It was the
 /// app's only gradient and its only glow, which is precisely what made it read
@@ -30,7 +32,7 @@ import '../theme/tokens.dart';
 ///
 /// The fourth tab is Activity. It replaced Jobs, which was a filter over the
 /// corpus Discover already serves and is now a scope pill in Discover's row.
-class CustomBottomNav extends StatelessWidget {
+class CustomBottomNav extends StatefulWidget {
   final int currentIndex;
   final Function(int) onTap;
 
@@ -44,8 +46,18 @@ class CustomBottomNav extends StatelessWidget {
   static const double _height = 60;
 
   @override
+  State<CustomBottomNav> createState() => _CustomBottomNavState();
+}
+
+class _CustomBottomNavState extends State<CustomBottomNav> {
+  /// Where the amber rule rests under each tab.
+  final List<GlobalKey> _marks = List.generate(4, (_) => GlobalKey());
+
+  @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
+    final currentIndex = widget.currentIndex;
+    final onTap = widget.onTap;
     final bottomPadding = MediaQuery.of(context).padding.bottom;
 
     return Container(
@@ -66,43 +78,54 @@ class CustomBottomNav extends StatelessWidget {
             bottom: bottomPadding > 0 ? 0 : AppSpace.sm,
           ),
           child: SizedBox(
-            height: _height,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                _NavItem(
-                  icon: AppIcons.discover,
-                  activeIcon: AppIcons.discoverActive,
-                  label: 'Discover',
-                  isActive: currentIndex == 0,
-                  onTap: () => onTap(0),
-                ),
-                _NavItem(
-                  icon: AppIcons.activity,
-                  activeIcon: AppIcons.activityActive,
-                  label: 'Activity',
-                  isActive: currentIndex == 1,
-                  onTap: () => onTap(1),
-                ),
-                Consumer<AppProvider>(
-                  builder: (_, appProvider, __) => _NavItem(
-                    icon: AppIcons.messages,
-                    activeIcon: AppIcons.messagesActive,
-                    label: 'Messages',
-                    isActive: currentIndex == 2,
-                    badgeCount: appProvider.totalUnreadCount,
-                    onTap: () => onTap(2),
+            height: CustomBottomNav._height,
+            // Brand gold, 2 px, and it is the ONLY place the accent appears in
+            // the app's chrome.
+            child: GlidingMark(
+              index: currentIndex,
+              slots: _marks,
+              color: c.accentFill,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _NavItem(
+                    icon: AppIcons.discover,
+                    activeIcon: AppIcons.discoverActive,
+                    label: 'Discover',
+                    mark: _marks[0],
+                    isActive: currentIndex == 0,
+                    onTap: () => onTap(0),
                   ),
-                ),
-                _NavItem(
-                  icon: AppIcons.profile,
-                  activeIcon: AppIcons.profileActive,
-                  label: 'Profile',
-                  isActive: currentIndex == 3,
-                  onTap: () => onTap(3),
-                ),
-              ],
+                  _NavItem(
+                    icon: AppIcons.activity,
+                    activeIcon: AppIcons.activityActive,
+                    label: 'Activity',
+                    mark: _marks[1],
+                    isActive: currentIndex == 1,
+                    onTap: () => onTap(1),
+                  ),
+                  Consumer<AppProvider>(
+                    builder: (_, appProvider, __) => _NavItem(
+                      icon: AppIcons.messages,
+                      activeIcon: AppIcons.messagesActive,
+                      label: 'Messages',
+                      mark: _marks[2],
+                      isActive: currentIndex == 2,
+                      badgeCount: appProvider.totalUnreadCount,
+                      onTap: () => onTap(2),
+                    ),
+                  ),
+                  _NavItem(
+                    icon: AppIcons.profile,
+                    activeIcon: AppIcons.profileActive,
+                    label: 'Profile',
+                    mark: _marks[3],
+                    isActive: currentIndex == 3,
+                    onTap: () => onTap(3),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -117,6 +140,9 @@ class _NavItem extends StatelessWidget {
   final String label;
   final bool isActive;
   final VoidCallback onTap;
+
+  /// Keys the box under the label that the amber rule fills.
+  final GlobalKey mark;
   final int badgeCount;
 
   const _NavItem({
@@ -125,6 +151,7 @@ class _NavItem extends StatelessWidget {
     required this.label,
     required this.isActive,
     required this.onTap,
+    required this.mark,
     this.badgeCount = 0,
   });
 
@@ -197,18 +224,8 @@ class _NavItem extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 3),
-              // The single mark. Brand gold, 2 px, and it is the ONLY place
-              // the accent appears in the app's chrome.
-              AnimatedContainer(
-                duration: AppMotion.state,
-                curve: AppMotion.enter,
-                height: 2,
-                width: isActive ? 18 : 0,
-                decoration: BoxDecoration(
-                  color: c.accentFill,
-                  borderRadius: AppRadius.pillAll,
-                ),
-              ),
+              // Where the mark rests. GlidingMark paints it.
+              SizedBox(key: mark, width: 18, height: 2),
             ],
           ),
         ),

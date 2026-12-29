@@ -941,6 +941,11 @@ class AppMotion {
   /// A screen or a crossfade.
   static const Duration transition = Duration(milliseconds: 200);
 
+  /// The selection mark travelling from one option to the next (GlidingMark).
+  /// Longer than a state change because something crosses the screen, and at
+  /// 120 ms the eye only sees it arrive.
+  static const Duration glide = Duration(milliseconds: 240);
+
   /// A sheet arriving.
   static const Duration sheet = Duration(milliseconds: 280);
 

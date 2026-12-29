@@ -330,7 +330,9 @@ class AppTheme {
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: c.contentPrimary,
         linearTrackColor: c.surfaceSunken,
-        circularTrackColor: c.surfaceSunken,
+        // No track. A pale one behind a white ring (over a photo, on a colour)
+        // hides the part that turns, and on a plain page it could not be seen.
+        circularTrackColor: Colors.transparent,
       ),
 
       sliderTheme: SliderThemeData(
