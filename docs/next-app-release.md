@@ -29,12 +29,22 @@ Build in WSL from a commit, never from Windows:
 
 ## Waiting
 
-Nothing since 1.0.15.
+Nothing since 1.0.15 Patch 1.
 
 Before `MPESA_ENV=production`: raise `ops.min_version` past a build that
 carries Patch 4. An unpatched 1.0.14 shows the 5% fee on a repeat job while the
 server charges less, and Patch 3 alone labels the repeat fee "only what M-Pesa
 charges Help24", which stopped being true on 2026-12-07 (docs/hire-again.md).
+
+## Shipped as 1.0.15+16 Patch 1 (2026-12-29)
+
+| Patch | Shorebird | From | Change | Verified |
+|---|---|---|---|---|
+| 1 | id 983532, arm64 1,592,817 bytes | main `ed85b5f` (PR #77) | The highlight glides between tabs and filters, and the message menu grows from the message held; releasing money takes two taps in the same place ("Release KES 3,000 to your provider?"); one payment page from the price to the receipt, the amount always on it; loading rings can be seen on a button at work (17 were white on near-white in the light theme) | Full app suite, 1,965 passed. Test builds on the S20+ with pretend jobs: release (double tap never releases), payment that goes through, slow, cancelled and retried, light and dark. Built in WSL first time with the lean recipe. Published APK (`ab4c0c84…`): start 1 downloaded patch 1, start 2 `active path …/patches/1`, still signed in. Not run: a real M-Pesa payment or release through the new pages; the rings were checked in tests and rendered pictures |
+
+Dart only: nothing outside `mobile-app/lib` and `mobile-app/test` since
+`24f95e6`. Two icons dropped, none added, so the one asset diff (`iconsax.ttf`)
+was safe to allow. The next patch is #2, from a commit containing `ed85b5f`.
 
 ## Shipped as 1.0.15+16 (2026-12-14)
 
