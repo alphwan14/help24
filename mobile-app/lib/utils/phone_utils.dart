@@ -36,6 +36,14 @@ String requireKenyanNumber(String raw) {
   return normalized;
 }
 
+/// A number as people here write it: `254712345678` → `0712 345 678`.
+/// Anything that is not a Kenyan number is returned unchanged.
+String localPhone(String phone) {
+  final p = normalizeKenyanNumber(phone);
+  if (p == null) return phone;
+  return '0${p.substring(3, 6)} ${p.substring(6, 9)} ${p.substring(9)}';
+}
+
 /// Masks a phone number for display: `254712345678` → `254••••••678`.
 /// Numbers too short to mask meaningfully are returned unchanged.
 String maskPhone(String phone) {

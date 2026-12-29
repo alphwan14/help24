@@ -62,6 +62,52 @@ class PaymentCopy {
       'Only jobs paid through Help24 earn reviews and count on your profile.';
 }
 
+/// Paying for a job, told to the customer while it happens.
+///
+/// TRUE IN CODE:
+///   - M-Pesa reports only the end of a payment (paid or failed). Nothing says
+///     the prompt was opened or a PIN was typed, so no line claims it was;
+///   - after about 20 seconds the wording changes because TIME has passed, and
+///     it says so: it asks whether the prompt came, and offers no progress;
+///   - the money is held until the customer approves the work, or sends the
+///     materials money when they chose that.
+class PayCopy {
+  PayCopy._();
+
+  static String button(double total) => 'Pay ${formatPriceDisplay(total)}';
+  static String held(double total) => '${formatPriceDisplay(total)} held by Help24';
+
+  static String readyTitle({required bool advance}) => advance
+      ? 'Held by Help24 until you send or approve it'
+      : 'Held by Help24 until you approve the work';
+  static String readyDetail(String phone) => 'An M-Pesa prompt will be sent to $phone.';
+
+  /// Hire again: nothing to pay until the provider says yes.
+  static const String notYetTitle = "The provider hasn't accepted yet";
+  static const String notYetDetail = "You can pay once they do. We'll let you know.";
+
+  static const String contactingTitle = 'Contacting M-Pesa';
+  static const String contactingDetail = 'Keep this page open.';
+
+  static const String pinTitle = 'Enter your M-Pesa PIN';
+  static String pinDetail(String phone) =>
+      'The prompt is on its way to $phone. Type your PIN there, never in Help24.';
+
+  static const String waitingTitle = 'Waiting for M-Pesa';
+  static String waitingDetail(String phone) =>
+      'If you entered your PIN, this page updates on its own. No prompt yet? '
+      'Check that $phone is on and has network.';
+
+  static String heldTitle({required bool advance}) => advance
+      ? 'It moves only when you send or approve it'
+      : 'Released only when you approve the work';
+  static String heldDetail(String receipt) => 'M-Pesa receipt $receipt';
+
+  static const String expiredTitle = "M-Pesa didn't answer in time";
+  static const String expiredDetail =
+      "If M-Pesa sent you a message saying you paid, don't pay again. Contact support.";
+}
+
 /// Releasing the payment when the work is done, told to the customer.
 ///
 /// TRUE IN CODE:

@@ -24,6 +24,7 @@ class FadeSwap extends StatefulWidget {
     required this.subject,
     required this.child,
     this.instant = false,
+    this.fit = StackFit.expand,
   });
 
   /// What [child] is about. For the feed, the question it answers.
@@ -32,6 +33,10 @@ class FadeSwap extends StatefulWidget {
   /// Swap with no fade at all. Behind an opaque screen there is nothing to
   /// smooth.
   final bool instant;
+
+  /// [StackFit.expand] fills the space it is given. [StackFit.loose] is as big
+  /// as what it shows, and top aligned.
+  final StackFit fit;
 
   /// Keyed by its caller. A new key is a swap, the same key is an edit in
   /// place.
@@ -93,10 +98,16 @@ class _FadeSwapState extends State<FadeSwap>
 
   @override
   Widget build(BuildContext context) => Stack(
-        fit: StackFit.expand,
+        fit: widget.fit,
+        alignment: Alignment.topCenter,
         children: [
           for (final page in [..._leaving, _current])
-            FadeTransition(key: page.key, opacity: page, child: page.child),
+            // What is leaving can still be seen, but no longer pressed.
+            IgnorePointer(
+              key: page.key,
+              ignoring: page != _current,
+              child: FadeTransition(opacity: page, child: page.child),
+            ),
         ],
       );
 }
